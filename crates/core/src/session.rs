@@ -27,6 +27,22 @@ impl std::ops::DerefMut for Meta {
     }
 }
 
+/// Relance une lecture du catalogue si la connexion de service était tombée.
+macro_rules! retry {
+    ($s:expr, $db:expr, $m:ident => $e:expr) => {{
+        let mut $m = $s.meta($db).await?;
+        match $e.await {
+            Err(x) if x.kind == ErrKind::Network => {
+                *$m.0 = None;
+                drop($m);
+                let mut $m = $s.meta($db).await?;
+                $e.await
+            }
+            r => r,
+        }
+    }};
+}
+
 type Slot = Arc<AsyncMutex<Option<Meta>>>;
 
 pub struct Session {
@@ -120,13 +136,13 @@ impl Session {
     }
 
     pub async fn databases(&self) -> Result<Vec<String>> {
-        self.driver.databases(&mut *self.meta("").await?.conn).await
+        retry!(self, "", m => self.driver.databases(&mut *m.conn))
     }
     pub async fn schemas(&self, db: &str) -> Result<Arc<Vec<String>>> {
         if let Some(s) = self.schemas.read().unwrap().get(db) {
             return Ok(s.clone());
         }
-        let v = Arc::new(self.driver.schemas(&mut *self.meta(db).await?.conn).await?);
+        let v = Arc::new(retry!(self, db, m => self.driver.schemas(&mut *m.conn))?);
         self.schemas.write().unwrap().insert(db.into(), v.clone());
         Ok(v)
     }
@@ -135,7 +151,7 @@ impl Session {
         if let Some(o) = self.names.read().unwrap().get(&key) {
             return Ok(o.clone());
         }
-        let v = Arc::new(self.driver.objects(&mut *self.meta(db).await?.conn, db, schema, kind).await?);
+        let v = Arc::new(retry!(self, db, m => self.driver.objects(&mut *m.conn, db, schema, kind))?);
         self.names.write().unwrap().insert(key, v.clone());
         Ok(v)
     }
@@ -146,7 +162,7 @@ impl Session {
         if let Some(t) = self.cache.read().unwrap().get(&key) {
             return Ok(t.clone());
         }
-        let v = Arc::new(self.driver.tables(&mut *self.meta(db).await?.conn, db, schema, None).await?);
+        let v = Arc::new(retry!(self, db, m => self.driver.tables(&mut *m.conn, db, schema, None))?);
         self.cache.write().unwrap().insert(key, v.clone());
         Ok(v)
     }
@@ -162,7 +178,7 @@ impl Session {
     }
     /// Structure à jour d'une table.
     pub async fn table(&self, t: &TableRef) -> Result<TableDef> {
-        let v = self.driver.tables(&mut *self.meta(&t.db).await?.conn, &t.db, &t.schema, Some(&t.name)).await?;
+        let v = retry!(self, &t.db, m => self.driver.tables(&mut *m.conn, &t.db, &t.schema, Some(&t.name)))?;
         v.into_iter().find(|x| x.name == t.name).ok_or_else(|| Error::new(ErrKind::NotFound, self.cfg.engine.table(&t.schema, &t.name)))
     }
     /// Oublie le catalogue en cache d'une base, ou de toutes si `db` est vide.
@@ -178,7 +194,7 @@ impl Session {
             let t = self.table(&TableRef::new(db, &o.schema, &o.name)).await?;
             return Ok(design::create_table(self.cfg.engine, &t).join(";\n\n") + ";");
         }
-        let mut s = self.driver.source(&mut *self.meta(db).await?.conn, db, o).await?;
+        let mut s = retry!(self, db, m => self.driver.source(&mut *m.conn, db, o))?;
         if o.kind == ObjectKind::Table {
             s.push(';');
         }
@@ -187,7 +203,8 @@ impl Session {
 
     /// Petite lecture ponctuelle sur la connexion de service.
     pub async fn rows(&self, db: &str, q: impl Into<Query>) -> Result<(Vec<Column>, Vec<Row>)> {
-        self.meta(db).await?.conn.table(q.into()).await
+        let q = q.into();
+        retry!(self, db, m => m.conn.table(q.clone()))
     }
 
     /// Exécute une suite d'instructions d'écriture dans une transaction.

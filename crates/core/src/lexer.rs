@@ -198,7 +198,8 @@ fn dollar_tag(s: &str) -> Option<&str> {
 
 /// Jetons utiles : sans espaces ni commentaires.
 pub fn significant(src: &str, engine: Engine) -> Vec<Token> {
-    lex(src, engine).into_iter().filter(|t| !matches!(t.kind, Tok::Space | Tok::Comment)).collect()
+    // `/*!40101 … */` : commentaire pour les autres, instruction pour MySQL.
+    lex(src, engine).into_iter().filter(|t| t.kind != Tok::Space && (t.kind != Tok::Comment || (engine == Engine::MySql && t.text(src).starts_with("/*!")))).collect()
 }
 
 /// Découpe un script en instructions. SQL Server est découpé aux `GO` ; les

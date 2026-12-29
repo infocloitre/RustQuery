@@ -382,7 +382,8 @@ impl Driver for Pg {
             ObjectKind::Table => format!("SELECT c.relname, '', coalesce(obj_description(c.oid, 'pg_class'), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = {s} AND c.relkind IN ('r','p','f') AND NOT c.relispartition ORDER BY 1"),
             ObjectKind::View => rel("'v'"),
             ObjectKind::MatView => rel("'m'"),
-            ObjectKind::Sequence => rel("'S'"),
+            // Le détail nomme la colonne à qui la séquence appartient.
+            ObjectKind::Sequence => format!("SELECT c.relname::text, coalesce((SELECT t.relname || '.' || a.attname FROM pg_depend d JOIN pg_class t ON t.oid = d.refobjid JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = d.refobjsubid WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype IN ('a','i') LIMIT 1), ''), coalesce(obj_description(c.oid, 'pg_class'), '') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = {s} ORDER BY 1"),
             ObjectKind::Function => proc("'f','w'"),
             ObjectKind::Procedure => proc("'p'"),
             ObjectKind::Trigger => format!("SELECT t.tgname, c.relname, '' FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = {s} AND NOT t.tgisinternal ORDER BY 1"),

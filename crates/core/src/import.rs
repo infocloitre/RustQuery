@@ -506,9 +506,10 @@ pub(crate) fn adapt(e: Engine, c: &ColumnDef, v: &Cell) -> Cell {
         (Kind::Binary, Cell::Text(s)) => s.strip_prefix("0x").and_then(|h| hex::decode(h).ok()).map(Cell::Bytes).unwrap_or_else(|| Cell::Bytes(s.clone().into_bytes())),
         (Kind::Text, Cell::Bytes(b)) => Cell::text(String::from_utf8_lossy(b)),
         (Kind::Decimal | Kind::Float, Cell::Text(s)) if s.contains(',') && !s.contains('.') => Cell::text(s.replace(',', ".").replace([' ', '\u{a0}', '\u{202f}'], "")),
-        (Kind::DateTime, Cell::Text(s)) if e != Engine::Postgres && !c.type_name.starts_with("datetimeoffset") => {
-            // MySQL et datetime2 n'acceptent ni « T » ni décalage horaire.
-            match chrono::DateTime::parse_from_rfc3339(&s.replacen(' ', "T", 1)).or_else(|_| chrono::DateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f%#z")) {
+        (Kind::DateTime, Cell::Text(s)) if e != Engine::Postgres => {
+            // MySQL et datetime2 n'acceptent ni « T » ni décalage ; datetimeoffset le veut complet.
+            match chrono::DateTime::parse_from_rfc3339(&s.replacen(' ', "T", 1)).or_else(|_| chrono::DateTime::parse_from_str(&s.replacen('T', " ", 1), "%Y-%m-%d %H:%M:%S%.f%#z")) {
+                Ok(d) if c.type_name.starts_with("datetimeoffset") => Cell::text(d.format("%Y-%m-%d %H:%M:%S%.6f %:z").to_string()),
                 Ok(d) => Cell::text(d.naive_utc().format("%Y-%m-%d %H:%M:%S%.6f").to_string()),
                 Err(_) => Cell::text(s.replacen('T', " ", 1)),
             }
