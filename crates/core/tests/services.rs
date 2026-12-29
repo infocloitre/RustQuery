@@ -207,16 +207,22 @@ async fn ollama_reel() {
     let cfg = ai::Config { provider: ai::Provider::Ollama, model: model.clone(), ..Default::default() };
     assert!(cfg.local());
     assert!(ai::models(&cfg, "").await.unwrap().contains(&model));
-    let p = ai::prompt(&cfg, &cat, &ai::Task::Generate("le nom de chaque client avec le montant total de ses commandes".into()));
-    // Un petit modèle se trompe parfois : trois essais, comme le ferait une personne.
+    let mut task = ai::Task::Generate("le nom de chaque client avec le montant total de ses commandes".into());
+    // Un petit modèle se trompe parfois : comme dans l'application, l'erreur du serveur lui est alors renvoyée.
     let mut log = vec![];
-    for _ in 0..3 {
+    for _ in 0..4 {
+        let p = ai::prompt(&cfg, &cat, &task);
         let a = ai::ask(&cfg, "", &p, &CancellationToken::new()).await.unwrap();
         let sql = a.sql.unwrap_or_default();
         println!("{sql}\n");
         match s.rows(&db, sql.trim_end().trim_end_matches(';')).await {
             Ok((_, r)) if r.iter().any(|r| r.iter().any(|v| v.str() == "Client A") && r.iter().any(|v| v.str() == "12410.50")) => return,
-            r => log.push(format!("{sql}\n→ {r:?}")),
+            Ok((_, r)) => log.push(format!("{sql}\n→ {r:?}")),
+            Err(e) => {
+                println!("→ {}\n", e.message);
+                log.push(format!("{sql}\n→ {}", e.message));
+                task = ai::Task::Fix(sql, e.message);
+            }
         }
     }
     panic!("{}", log.join("\n\n"));

@@ -18,21 +18,20 @@ if (-not $box) {
     exit 1
 }
 Write-Output "robot : fenêtre « $($box.Current.Name) »"
-# 1001 : nom du fichier à enregistrer ; 1148 : nom du fichier à ouvrir.
-$champ = $null
-foreach ($id in '1001', '1148') {
-    foreach ($e in $box.FindAll($T::Descendants, (Cond $A::AutomationIdProperty $id))) {
-        $v = $null
-        if ($e.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$v) -and -not $v.Current.IsReadOnly) { $champ = $v }
-    }
-}
-$ok = $box.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition((Cond $A::AutomationIdProperty '1'), (Cond $A::ClassNameProperty 'Button'))))
-if (-not $champ -or -not $ok) {
+# 1001 : nom du fichier à enregistrer ; 1148 : nom du fichier à ouvrir ; bouton 1 : valider.
+$edit = $box.FindAll($T::Descendants, (Cond $A::ClassNameProperty 'Edit')) | Where-Object { $_.Current.AutomationId -in '1001', '1148' } | Select-Object -First 1
+$ok = $box.FindAll($T::Descendants, (Cond $A::ClassNameProperty 'Button')) | Where-Object { $_.Current.AutomationId -eq '1' } | Select-Object -First 1
+if (-not $edit -or -not $ok) {
     Write-Output 'robot : champ ou bouton introuvable. Éléments :'
-    $box.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { Write-Output "  $($_.Current.AutomationId) [$($_.Current.ClassName)] $($_.Current.Name)" }
+    $box.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { Write-Output "  $($_.Current.AutomationId) [$($_.Current.ClassName)] $($_.Current.NativeWindowHandle) $($_.Current.Name)" }
     exit 1
 }
-$champ.SetValue($Texte)
+Add-Type -Namespace Rq -Name Win -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
+[DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+'@
+# WM_SETTEXT dans le champ, puis BM_CLICK sur le bouton.
+$r = [Rq.Win]::SendMessageW([IntPtr]$edit.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, $Texte)
 Start-Sleep -Milliseconds 300
-Write-Output "robot : « $($champ.Current.Value) », puis « $($ok.Current.Name) »"
-$ok.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+$p = [Rq.Win]::PostMessageW([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+Write-Output "robot : champ rempli ($r), bouton $($ok.Current.Name) ($p)"
