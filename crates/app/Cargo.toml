@@ -18,3 +18,7 @@ tokio.workspace = true
 gpui = "=0.3.0"
 gpui_platform = { version = "=0.3.0", features = ["x11"] }
 gpui-component = "=1.2.0"
+gpui-kit-assets = "=1.2.0"
+lsp-types = "0.97"
+anyhow = "1"
+chrono = "0.4"
