@@ -158,7 +158,15 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
         "run_current" => to(Cmd::RunCurrent, window, cx),
         "cancel" => to(Cmd::Cancel, window, cx),
         "explain" => to(Cmd::Explain, window, cx),
-        "assistant" => to(Cmd::Assistant, window, cx),
+        "assistant" => {
+            let w = ws(cx).read(cx);
+            if w.active().and_then(|t| t.page.saved(cx)).is_some_and(|s| s.kind == "query") {
+                return to(Cmd::Assistant, window, cx);
+            }
+            if let Some((c, d, s)) = w.target(cx).or_else(|| core(cx).conns.first().map(|c| (c.id.clone(), String::new(), String::new()))) {
+                crate::builder::open(&c, &d, &s, "", None, window, cx);
+            }
+        }
         "save" => to(Cmd::Save, window, cx),
         "format" => to(Cmd::Format, window, cx),
         "compact" => to(Cmd::Compact, window, cx),

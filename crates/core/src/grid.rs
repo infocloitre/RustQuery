@@ -211,7 +211,10 @@ pub fn select(e: Engine, def: &TableDef, v: &View) -> Result<Query> {
     if ordered {
         b.push(format!(" ORDER BY {}", order.join(", ")));
     }
-    b.sql = e.paginate(&b.sql, v.limit, v.offset, ordered);
+    // Sans limite : export de toutes les lignes filtrées.
+    if v.limit > 0 {
+        b.sql = e.paginate(&b.sql, v.limit, v.offset, ordered);
+    }
     Ok(b.query())
 }
 

@@ -427,6 +427,22 @@ impl Tree {
         Ok(())
     }
 
+    /// Ouvre une connexion et déplie son nœud.
+    pub fn expand(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let key = format!("c:{id}");
+        self.selected = key.clone();
+        if self.open.insert(key.clone()) || !core(cx).sessions.contains_key(id) {
+            self.load(key, Node::Conn(id.into()), window, cx);
+        }
+        self.rebuild(cx);
+    }
+    /// Oublie ce qui dépendait d'une session fermée.
+    pub fn closed(&mut self, id: &str, _: &mut Window, cx: &mut Context<Self>) {
+        self.open.retain(|k| k != &format!("c:{id}") && !["d", "s", "k"].iter().any(|p| k.starts_with(&format!("{p}:{id}:"))));
+        self.dbs.remove(id);
+        self.rebuild(cx);
+    }
+
     /// Vide le cache d'une base et relit ce qui est ouvert.
     pub fn refresh_db(&mut self, conn: &str, db: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(s) = core(cx).sessions.get(conn).cloned() else { return };
@@ -492,7 +508,7 @@ impl Tree {
         let at = self.lines.iter().position(|l| l.key == self.selected);
         let i = at.unwrap_or(0);
         let l = self.lines[i].clone();
-        let mut go = |t: &mut Self, i: usize| {
+        let go = |t: &mut Self, i: usize| {
             t.selected = t.lines[i].key.clone();
             t.scroll.scroll_to_item(i, gpui::ScrollStrategy::Nearest);
         };

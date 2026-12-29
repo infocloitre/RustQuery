@@ -11,7 +11,8 @@ pub struct Console {
     pub schema: String,
     runner: Arc<Runner>,
     buf: String,
-    current: std::sync::Mutex<Option<CancellationToken>>,
+    /// Arrêt de l'instruction en cours, accessible pendant son exécution.
+    pub current: Arc<std::sync::Mutex<Option<CancellationToken>>>,
 }
 
 /// Dessine un tableau en texte.

@@ -176,6 +176,28 @@ impl Session {
     pub fn cached_objects(&self, db: &str, schema: &str, kind: ObjectKind) -> Option<Arc<Vec<DbObject>>> {
         self.names.read().unwrap().get(&(db.to_string(), schema.to_string(), kind)).cloned()
     }
+    /// Tous les objets déjà lus, avec leur base (recherche globale).
+    pub fn cached_everything(&self) -> Vec<(String, DbObject)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut v = vec![];
+        for ((db, ..), l) in self.names.read().unwrap().iter() {
+            for o in l.iter() {
+                if seen.insert((db.clone(), o.schema.clone(), o.name.clone(), o.kind.sql())) {
+                    v.push((db.clone(), o.clone()));
+                }
+            }
+        }
+        let mongo = self.cfg.engine == Engine::Mongo;
+        for ((db, _), l) in self.cache.read().unwrap().iter() {
+            for t in l.iter() {
+                let k = if t.view { ObjectKind::View } else if mongo { ObjectKind::Collection } else { ObjectKind::Table };
+                if seen.insert((db.clone(), t.schema.clone(), t.name.clone(), k.sql())) {
+                    v.push((db.clone(), DbObject::new(k, &t.schema, &t.name)));
+                }
+            }
+        }
+        v
+    }
     /// Structure à jour d'une table.
     pub async fn table(&self, t: &TableRef) -> Result<TableDef> {
         let v = retry!(self, &t.db, m => self.driver.tables(&mut *m.conn, &t.db, &t.schema, Some(&t.name)))?;

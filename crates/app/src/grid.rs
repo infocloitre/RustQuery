@@ -60,7 +60,6 @@ pub struct Data {
     pub marks: HashSet<(usize, usize)>,
     /// Nom écrit dans les INSERT copiés.
     pub table: String,
-    pub offset: usize,
 }
 
 type St = TableState<Data>;
@@ -348,7 +347,7 @@ impl EventEmitter<GridEvent> for Grid {}
 impl Grid {
     pub fn new(engine: Engine, set: Arc<ResultSet>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let columns = set.columns();
-        let d = Data { engine, shown: (0..columns.len()).collect(), columns, set, frozen: HashSet::new(), widths: HashMap::new(), sort: None, perm: None, server_sort: false, cache: HashMap::new(), asked: HashSet::new(), grid: cx.entity().downgrade(), edits: BTreeMap::new(), inserts: vec![], editing: None, input: None, filters: HashMap::new(), marks: HashSet::new(), table: "table".into(), offset: 0 };
+        let d = Data { engine, shown: (0..columns.len()).collect(), columns, set, frozen: HashSet::new(), widths: HashMap::new(), sort: None, perm: None, server_sort: false, cache: HashMap::new(), asked: HashSet::new(), grid: cx.entity().downgrade(), edits: BTreeMap::new(), inserts: vec![], editing: None, input: None, filters: HashMap::new(), marks: HashSet::new(), table: "table".into() };
         let table = cx.new(|cx| {
             let mut s = TableState::new(d, window, cx).cell_selectable(true).col_movable(true).sortable(true);
             // Le premier bloc donne la largeur des colonnes.
@@ -615,11 +614,6 @@ impl Grid {
             },
             |_, s, _, cx| copy_text(s, cx),
         );
-    }
-
-    pub fn hidden(&self, cx: &App) -> bool {
-        let d = self.data(cx);
-        d.shown.len() < d.columns.len()
     }
 
     /// Menu des colonnes : afficher, masquer, figer (DON-01).

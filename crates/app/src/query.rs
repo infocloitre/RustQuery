@@ -302,7 +302,7 @@ pub struct QueryPage {
     pane: Pane,
     plan: Option<Arc<Plan>>,
     planning: Option<CancellationToken>,
-    params: HashMap<String, Option<String>>,
+    pub params: HashMap<String, Option<String>>,
     compared: Option<Str>,
     _subs: Vec<Subscription>,
 }
@@ -378,6 +378,12 @@ impl QueryPage {
         p.clean = s.json["clean"].as_str().unwrap_or("").into();
         p.saved = s.json["saved"].as_str().and_then(|id| core(cx).store.queries(None).ok()?.into_iter().find(|q| q.id == id));
         Some(p)
+    }
+
+    /// Donne un nom à un onglet ouvert par programme, sans le marquer modifié.
+    pub fn named(&mut self, name: &str, clean: &str) {
+        self.name = name.into();
+        self.clean = clean.into();
     }
 
     pub fn engine(&self, cx: &App) -> Engine {

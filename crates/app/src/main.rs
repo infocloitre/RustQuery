@@ -4,13 +4,16 @@
 mod builder;
 mod cmd;
 mod conn;
+mod data;
 mod docs;
 mod grid;
 mod palette;
+mod pipeline;
 mod prelude;
 mod query;
 mod settings;
 mod state;
+mod structure;
 mod tools;
 mod tree;
 mod workspace;
