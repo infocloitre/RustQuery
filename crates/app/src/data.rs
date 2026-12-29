@@ -373,7 +373,7 @@ impl DataPage {
             }
         }
         let (c, t) = (self.conn.clone(), TableRef::new(&self.t.db, &f.ref_schema, &f.ref_table));
-        window.defer(cx, move |w, cx| open(&c, t, ObjectKind::Table, first, w, cx));
+        window.defer(cx, move |w, cx| drop(open(&c, t, ObjectKind::Table, first, w, cx)));
     }
 
     fn pick_foreign(&mut self, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {

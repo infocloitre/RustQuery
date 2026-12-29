@@ -278,7 +278,8 @@ fn same_time(a: &str, b: &str, tick: i64) -> bool {
     let at = |s: &str| {
         let day = format!("{s} 00:00:00");
         let hour = format!("2000-01-01 {s}");
-        [s, &day, &hour].into_iter().find_map(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f").ok())
+        let read = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f").ok();
+        read(s).or_else(|| read(&day)).or_else(|| read(&hour))
     };
     match (at(a), at(b)) {
         (Some(x), Some(y)) => (x - y).num_nanoseconds().is_some_and(|d| d.abs() < tick),

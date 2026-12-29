@@ -167,7 +167,7 @@ impl Render for Search {
                     .child(div().flex_1().min_w_0().truncate().text_color(cx.theme().muted_foreground).child(h.snippet.clone()))
                     .on_click(move |_, w, cx| match h2.kind {
                         // Une donnée trouvée ouvre la table déjà filtrée.
-                        HitKind::Data => crate::data::open(&c, TableRef::new(&d, &h2.object.schema, &h2.object.name), h2.object.kind, vec![(h2.column.clone(), q.clone())], w, cx),
+                        HitKind::Data => drop(crate::data::open(&c, TableRef::new(&d, &h2.object.schema, &h2.object.name), h2.object.kind, vec![(h2.column.clone(), q.clone())], w, cx)),
                         HitKind::Column => super::open_definition(&c, &d, &h2.object, w, cx),
                         _ => super::open_object(&c, &d, &h2.object, w, cx),
                     })
