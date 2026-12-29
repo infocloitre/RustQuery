@@ -75,10 +75,13 @@ fn median(v: &mut [f64]) -> f64 {
 }
 
 /// Temps de dessin de l'image suivante, sans l'attente de l'écran.
-async fn draw(cx: &mut AsyncWindowContext) -> f64 {
+/// `all` redessine tout ; sinon, seulement ce qui a changé, comme pendant un vrai défilement.
+async fn draw(all: bool, cx: &mut AsyncWindowContext) -> f64 {
     let (tx, rx) = futures::channel::oneshot::channel();
     let _ = cx.update(|w, _| {
-        w.refresh();
+        if all {
+            w.refresh();
+        }
         w.on_next_frame(move |_, _| {
             let _ = tx.send(Instant::now());
         });
@@ -176,7 +179,7 @@ async fn measure(first: f64, cx: &mut AsyncWindowContext) -> Vec<Line> {
         let t = Instant::now();
         frame(cx).await;
         v.push(ms_since(t));
-        d.push(draw(cx).await);
+        d.push(draw(true, cx).await);
     }
     // À 60 images par seconde, attendre une image prend au plus 16,7 ms ; la dessiner, au plus 5 ms.
     let (wait, paint) = ((median(&mut v) - 1000. / 60.).max(0.), (median(&mut d) - 5.).max(0.));
@@ -214,7 +217,7 @@ async fn measure(first: f64, cx: &mut AsyncWindowContext) -> Vec<Line> {
     let mut v = vec![];
     for i in 0..120 {
         let _ = cx.update(|_, cx| table.update(cx, |t, cx| t.scroll_to_row(i * 800, cx)));
-        v.push(draw(cx).await);
+        v.push(draw(false, cx).await);
     }
     out.push(Line { code: "PER-03", what: "Dessin d'une image pendant le défilement de 100 000 lignes", got: p95(&mut v), max: 1000. / 60., unit: "ms", soft: paint });
 

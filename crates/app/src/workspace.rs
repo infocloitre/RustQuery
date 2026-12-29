@@ -542,7 +542,8 @@ impl Render for Workspace {
             .child(div().flex_1().min_h_0().w_full().child(if self.focus_mode {
                 center
             } else {
-                h_resizable("main").child(resizable_panel().size(px(270.)).size_range(px(160.)..px(600.)).child(self.tree.clone())).child(resizable_panel().child(center)).into_any_element()
+                // L'arborescence n'est redessinée que si elle change, pas à chaque image de défilement.
+                h_resizable("main").child(resizable_panel().size(px(270.)).size_range(px(160.)..px(600.)).child(gpui::AnyView::from(self.tree.clone()).cached(gpui::StyleRefinement::default().size_full()))).child(resizable_panel().child(center)).into_any_element()
             }))
             .child(self.status(cx))
     }
