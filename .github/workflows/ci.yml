@@ -93,7 +93,7 @@ jobs:
           Set-Service SQLBrowser -StartupType Manual
           Start-Service SQLBrowser
           # Compte jetable, qui disparaît avec la machine.
-          $p = 'Rq1!' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+          $p = 'Rq1!' + [guid]::NewGuid().ToString('N').Substring(0, 10)
           echo "::add-mask::$p"
           net user rqessai $p /add
           "RQ_WIN_USER=$env:COMPUTERNAME\rqessai:$p" >> $env:GITHUB_ENV
