@@ -261,7 +261,7 @@ impl Render for Monitor {
                     cx.notify();
                 }))).child(note(tr("Mise à jour toutes les deux secondes", "Updated every two seconds"), cx)))
                 .when_some(self.error.as_ref(), |d, e| d.child(banner(e.full(), true, cx)))
-                .child(h_flex().gap_2().flex_wrap().children(self.data.metrics.iter().map(|m| {
+                .child(h_flex().items_stretch().gap_2().flex_wrap().children(self.data.metrics.iter().map(|m| {
                     v_flex().p_3().min_w(px(170.)).rounded(cx.theme().radius).border_1().border_color(cx.theme().border).child(div().text_xs().text_color(cx.theme().muted_foreground).child(m.label.clone())).child(div().text_lg().font_semibold().child(m.value.clone())).when_some(self.rates.get(&m.label), |d, r| d.child(note(format!("{r:.1}/s"), cx)))
                 })))
                 .child(section(format!("Sessions ({})", self.data.sessions.len()), cx))

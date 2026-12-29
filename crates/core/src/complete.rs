@@ -609,6 +609,14 @@ pub struct Diagnostic {
     pub error: bool,
 }
 
+/// Premiers mots possibles d'une instruction, tous moteurs confondus.
+const STARTS: &[&str] = &[
+    "ABORT", "ALTER", "ANALYZE", "BACKUP", "BEGIN", "BINLOG", "BREAK", "BULK", "CACHE", "CALL", "CASE", "CHANGE", "CHECK", "CHECKPOINT", "CHECKSUM", "CLONE", "CLOSE", "CLUSTER", "COMMENT", "COMMIT", "CONTINUE", "COPY", "CREATE", "DBCC", "DEALLOCATE", "DECLARE", "DELIMITER",
+    "DENY", "DESC", "DESCRIBE", "DISABLE", "DISCARD", "DO", "DROP", "ELSE", "ENABLE", "END", "EXEC", "EXECUTE", "EXPLAIN", "FETCH", "FLUSH", "GET", "GO", "GOTO", "GRANT", "HANDLER", "HELP", "IF", "IMPORT", "INSTALL", "KILL", "LISTEN", "LOAD", "LOCK", "MERGE", "MOVE", "NOTIFY",
+    "OPEN", "OPTIMIZE", "PREPARE", "PRINT", "PURGE", "RAISERROR", "READTEXT", "REASSIGN", "RECONFIGURE", "REFRESH", "REINDEX", "RELEASE", "RENAME", "REPAIR", "REPLACE", "RESET", "RESIGNAL", "RESTART", "RESTORE", "RETURN", "REVERT", "REVOKE", "ROLLBACK", "SAVE", "SAVEPOINT",
+    "SECURITY", "SET", "SHOW", "SHUTDOWN", "SIGNAL", "SOURCE", "START", "STOP", "TABLE", "THROW", "TRUNCATE", "UNINSTALL", "UNLISTEN", "UNLOCK", "USE", "VACUUM", "VALUES", "WAITFOR", "WHILE", "XA",
+];
+
 pub fn diagnose(cat: &Catalog, src: &str) -> Vec<Diagnostic> {
     let e = cat.engine;
     let mut out = vec![];
@@ -668,6 +676,12 @@ pub fn diagnose(cat: &Catalog, src: &str) -> Vec<Diagnostic> {
         let sig: Vec<Token> = toks.into_iter().filter(|t| !matches!(t.kind, Tok::Space | Tok::Comment)).collect();
         let first = sig.first().map(|t| t.text(stmt).to_ascii_uppercase()).unwrap_or_default();
         if !matches!(first.as_str(), "SELECT" | "INSERT" | "UPDATE" | "DELETE" | "WITH") {
+            if let Some(t) = sig.first().filter(|t| t.kind == Tok::Word && !STARTS.contains(&first.as_str())) {
+                // SQL Server accepte un nom de procédure seul, d'où un simple avertissement.
+                if e != Engine::SqlServer || sig.len() > 1 {
+                    push(t.start, t.end, format!("{} « {} »", tr("Instruction inconnue :", "Unknown statement:"), t.text(stmt)), false);
+                }
+            }
             continue;
         }
         if let Some((at, m)) = parse_error(e, stmt) {

@@ -193,7 +193,8 @@ impl Data {
         }
         let c = &self.columns[col];
         let data = self.cache.get(&0).map(|b| b.iter().take(40).filter_map(|r| r.get(col)).map(|v| v.preview(50).chars().count()).max().unwrap_or(0)).unwrap_or(8);
-        let head = c.name.chars().count().max(if self.editing.is_some() { c.type_name.chars().count().min(18) } else { 0 }) + 4;
+        let key = self.editing.as_ref().is_some_and(|e| e.def.primary_key.contains(&c.name));
+        let head = c.name.chars().count() + if self.server_sort { c.type_name.chars().count().min(18) + 1 } else { 0 } + if key { 3 } else { 0 } + 3;
         px((data.max(head) as f32 * 7.6 + 18.).clamp(70., 380.))
     }
 }
@@ -380,6 +381,8 @@ impl Grid {
             d.table = name;
             d.editing = Some(Editing { def: def.clone(), reason });
         });
+        // Les largeurs dépendent du type affiché dans l'en-tête.
+        self.table.update(cx, |t, cx| t.refresh(cx));
         self.sync_filters(window, cx);
     }
 

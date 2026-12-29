@@ -4,8 +4,25 @@ use crate::driver::SqlBuf;
 use crate::*;
 use std::sync::Arc;
 
+/// Texte sans accent ni majuscule.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'à' | 'â' | 'ä' | 'á' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'î' | 'ï' | 'í' | 'ì' => 'i',
+            'ô' | 'ö' | 'ó' | 'ò' | 'õ' => 'o',
+            'ù' | 'û' | 'ü' | 'ú' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
+}
+
 /// Note de ressemblance ; `None` si les lettres ne sont pas toutes là, dans l'ordre.
-/// Accents et casse sont ignorés par l'appelant, qui passe des textes déjà en minuscules.
+/// Accents et casse sont ignorés par l'appelant, qui passe des textes passés par `fold`.
 pub fn fuzzy(needle: &str, hay: &str) -> Option<i32> {
     if needle.is_empty() {
         return Some(0);

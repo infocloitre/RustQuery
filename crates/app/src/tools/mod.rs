@@ -30,6 +30,9 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
     if core(cx).conns.is_empty() && !matches!(id, "history" | "snippets" | "models" | "connections_file" | "project" | "tasks") {
         return warn(tr("Créez d'abord une connexion", "Create a connection first"), window, cx);
     }
+    // La table choisie dans l'arbre, si elle est au même endroit que l'onglet actif.
+    let tree = ws(cx).read(cx).tree.read(cx);
+    let table = if tree.target() == Some((c.clone(), d.clone(), s.clone())) { tree.table() } else { String::new() };
     match id {
         "new_query" => drop(crate::query::open(&c, &d, &s, "", false, window, cx)),
         "history" => local::history(window, cx),
@@ -38,17 +41,17 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
         "project" => local::project(window, cx),
         "search_db" => search::open(&c, &d, window, cx),
         "console" => console::open(&c, &d, &s, window, cx),
-        "import" => import::open(&c, &d, &s, "", window, cx),
+        "import" => import::open(&c, &d, &s, &table, window, cx),
         "run_file" => import::run_file(&c, &d, window, cx),
         "transfer" => compare::transfer(&c, &d, &s, window, cx),
         "compare" => compare::structures(&c, &d, &s, window, cx),
-        "compare_data" => compare::data(&c, &d, &s, "", window, cx),
+        "compare_data" => compare::data(&c, &d, &s, &table, window, cx),
         "backup" => admin::backup(&c, &d, window, cx),
         "monitor" => admin::monitor(&c, window, cx),
         "users" => admin::users(&c, &d, window, cx),
         "tasks" => tasks::open(window, cx),
-        "datagen" => gen::open(&c, &d, &s, "", false, window, cx),
-        "mask" => gen::open(&c, &d, &s, "", true, window, cx),
+        "datagen" => gen::open(&c, &d, &s, &table, false, window, cx),
+        "mask" => gen::open(&c, &d, &s, &table, true, window, cx),
         "models" => model::list(window, cx),
         "dictionary" => model::dictionary(&c, &d, &s, window, cx),
         "ai" => ai::open(&c, &d, &s, window, cx),
@@ -230,7 +233,7 @@ pub fn job<F: Future<Output = Result<String>> + Send + 'static>(title: &str, win
 /// Aperçu d'un script avant son exécution.
 #[allow(clippy::too_many_arguments)]
 pub fn preview_sql(title: &str, e: Engine, sql: String, ok: &str, window: &mut Window, cx: &mut App, yes: impl Fn(&mut Window, &mut App) + 'static) {
-    let code = cx.new(|cx| Code::new(e, "", &sql, window, cx));
+    let code = cx.new(|cx| Code::new(e, "", &sql, window, cx).locked());
     let (title, ok): (Str, Str) = (title.to_string().into(), ok.to_string().into());
     let yes = std::rc::Rc::new(yes);
     window.open_dialog(cx, move |d, w, cx| {

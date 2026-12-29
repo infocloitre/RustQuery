@@ -188,7 +188,11 @@ impl Default for Node {
 
 impl Node {
     pub fn is_empty(&self) -> bool {
-        matches!(self, Node::Group { items, .. } if items.iter().all(|n| n.is_empty()))
+        match self {
+            Node::Group { items, .. } => items.iter().all(|n| n.is_empty()),
+            // Condition ajoutée dont la colonne n'est pas encore choisie.
+            Node::Cond { column, .. } => column.is_empty(),
+        }
     }
     /// Nœud désigné par un chemin d'indices.
     pub fn at(&mut self, path: &[usize]) -> Option<&mut Node> {

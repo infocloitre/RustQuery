@@ -1,6 +1,7 @@
 //! Arbre des connexions et de leurs objets (ARB-01 à ARB-04).
 
 use crate::prelude::*;
+use rustquery_core::search::fold;
 use gpui::{uniform_list, UniformListScrollHandle};
 use rustquery_core::store::{Favorite, SavedQuery};
 
@@ -114,6 +115,14 @@ impl Tree {
         self.dbs.get(conn).cloned().unwrap_or_default()
     }
 
+    /// Table sélectionnée, pour préremplir les outils.
+    pub fn table(&self) -> String {
+        match self.line().map(|l| &l.node) {
+            Some(Node::Object { object, .. }) if matches!(object.kind, ObjectKind::Table | ObjectKind::Collection) => object.name.clone(),
+            _ => String::new(),
+        }
+    }
+
     pub fn target(&self) -> Option<(String, String, String)> {
         let n = &self.line()?.node;
         let c = n.conn()?.to_string();
@@ -126,7 +135,7 @@ impl Tree {
     }
 
     fn rebuild(&mut self, cx: &mut Context<Self>) {
-        let f = val(&self.filter, cx).trim().to_lowercase();
+        let f = fold(val(&self.filter, cx).trim());
         let mut out = vec![];
         let c = core(cx);
         let mut groups: Vec<&str> = c.conns.iter().map(|c| c.group.as_str()).filter(|g| !g.is_empty()).collect();
@@ -158,7 +167,7 @@ impl Tree {
         let key = format!("c:{}", k.id);
         let s = c.sessions.get(&k.id);
         let searching = !f.is_empty();
-        let own = searching && k.label().to_lowercase().contains(f);
+        let own = searching && fold(&k.label()).contains(f);
         let open = self.open.contains(&key) || searching;
         let info = |key: &str, d: usize, out: &mut Vec<Line>| {
             if self.loading.contains(key) {
@@ -169,7 +178,7 @@ impl Tree {
             }
         };
         out.push(Line { key: key.clone(), node: Node::Conn(k.id.clone()), depth, label: k.label().into(), note: if k.read_only { "🔒".into() } else { "".into() }, icon: if s.is_some() { I::PlugZap } else { I::Plug }, color: Some(conn_color(k, cx)), open: Some(open && (s.is_some() || self.loading.contains(&key) || self.errors.contains_key(&key))) });
-        let hit = |s: &str| f.is_empty() || s.to_lowercase().contains(f);
+        let hit = |s: &str| f.is_empty() || fold(s).contains(f);
         if open {
             let d = depth + 1;
             info(&key, d, out);
@@ -227,7 +236,7 @@ impl Tree {
             let push_kinds = |schema: &str, depth: usize, all: bool, out: &mut Vec<Line>| {
                 for kind in kinds.iter().filter(|k| all || db_level(**k) == schema.is_empty()) {
                     let Some(list) = s.cached_objects(db, schema, *kind) else { continue };
-                    let hits: Vec<&DbObject> = list.iter().filter(|o| f.is_empty() || o.name.to_lowercase().contains(f)).collect();
+                    let hits: Vec<&DbObject> = list.iter().filter(|o| f.is_empty() || fold(&o.name).contains(f)).collect();
                     let main = matches!(kind, ObjectKind::Table | ObjectKind::Collection);
                     if hits.is_empty() && (searching || !main) {
                         continue;
@@ -252,7 +261,7 @@ impl Tree {
                         info(&key, d + 2, out);
                         push_kinds(sc, d + 2, false, out);
                     }
-                    if searching && out.len() == at + 1 && !sc.to_lowercase().contains(f) {
+                    if searching && out.len() == at + 1 && !fold(sc).contains(f) {
                         out.pop();
                     }
                 }
@@ -261,7 +270,7 @@ impl Tree {
                 push_kinds("", d + 1, true, out);
             }
         }
-        if searching && out.len() == start + 1 && !db.to_lowercase().contains(f) {
+        if searching && out.len() == start + 1 && !fold(db).contains(f) {
             out.pop();
         }
     }
@@ -582,7 +591,7 @@ impl Render for Tree {
                                     .child(Icon::new(l.icon).xsmall().flex_shrink_0().text_color(l.color.unwrap_or(cx.theme().muted_foreground)))
                                     .child(div().flex_1().min_w_0().truncate().child(l.label.clone()))
                                     .when(!l.note.is_empty(), |d| d.child(div().max_w(px(120.)).truncate().text_xs().text_color(cx.theme().muted_foreground).child(l.note.clone())))
-                                    .context_menu(move |m, _, cx| crate::tools::node_menu(&l.node, &l.key, m, cx))
+                                    .context_menu(move |m, _, cx| crate::tools::node_menu(&l.node, &l.key, m.max_h(px(760.)), cx))
                                     .into_any_element()
                             })
                             .collect::<Vec<_>>()

@@ -164,7 +164,11 @@ pub fn run(id: &str, window: &mut Window, cx: &mut App) {
                 return to(Cmd::Assistant, window, cx);
             }
             if let Some((c, d, s)) = w.target(cx).or_else(|| core(cx).conns.first().map(|c| (c.id.clone(), String::new(), String::new()))) {
-                crate::builder::open(&c, &d, &s, "", None, window, cx);
+                let table = w.tree.read(cx).table();
+                match table.is_empty() {
+                    true => crate::builder::open(&c, &d, &s, "", None, window, cx),
+                    false => crate::builder::open_on(&c, &d, &s, &table, window, cx),
+                }
             }
         }
         "save" => to(Cmd::Save, window, cx),

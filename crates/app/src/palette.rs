@@ -2,7 +2,7 @@
 
 use crate::prelude::*;
 use gpui_component::input::{Enter, MoveDown, MoveUp};
-use rustquery_core::search::fuzzy;
+use rustquery_core::search::{fold, fuzzy};
 use std::rc::Rc;
 
 type Run = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -13,11 +13,14 @@ pub struct Entry {
     pub label: Str,
     pub detail: Str,
     pub run: Run,
+    /// Libellé sans accent ni majuscule, pour la recherche.
+    folded: String,
 }
 
 impl Entry {
     pub fn new(icon: I, label: impl Into<Str>, detail: impl Into<Str>, run: impl Fn(&mut Window, &mut App) + 'static) -> Entry {
-        Entry { icon, label: label.into(), detail: detail.into(), run: Rc::new(run) }
+        let label: Str = label.into();
+        Entry { icon, folded: fold(&label), label, detail: detail.into(), run: Rc::new(run) }
     }
 }
 
@@ -44,12 +47,12 @@ impl List {
         List { all, shown, input, at: 0, scroll: Default::default(), _sub }
     }
     fn filter(&mut self, cx: &mut Context<Self>) {
-        let q = val(&self.input, cx);
+        let q = fold(val(&self.input, cx).trim());
         self.at = 0;
-        if q.trim().is_empty() {
+        if q.is_empty() {
             self.shown = (0..self.all.len().min(MAX)).collect();
         } else {
-            let mut v: Vec<(i32, usize)> = self.all.iter().enumerate().filter_map(|(i, e)| fuzzy(q.trim(), &e.label).map(|s| (-s, i))).collect();
+            let mut v: Vec<(i32, usize)> = self.all.iter().enumerate().filter_map(|(i, e)| fuzzy(&q, &e.folded).map(|s| (-s, i))).collect();
             v.sort();
             self.shown = v.into_iter().take(MAX).map(|x| x.1).collect();
         }

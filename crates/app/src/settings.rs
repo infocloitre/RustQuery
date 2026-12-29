@@ -4,6 +4,7 @@ use crate::cmd::{self, COMMANDS};
 use crate::prelude::*;
 use crate::state::save_settings;
 use rustquery_core::ai::{self, Config, Provider};
+use rustquery_core::search::fold;
 use rustquery_core::scheduler::{self, Smtp};
 
 struct Settings {
@@ -119,7 +120,7 @@ impl Settings {
     }
 
     fn shortcuts(&self, cx: &Context<Self>) -> gpui::Div {
-        let q = val(&self.keys_filter, cx).to_lowercase();
+        let q = fold(&val(&self.keys_filter, cx));
         v_flex().gap_2().child(Input::new(&self.keys_filter).small()).child(note(tr("Cliquez sur un raccourci puis tapez les nouvelles touches. Échap annule, Retour arrière l'efface.", "Click a shortcut then press the new keys. Escape cancels, Backspace clears it."), cx)).child(
             div().id("keys").h(px(380.)).overflow_y_scroll().track_focus(&self.focus).on_key_down(cx.listener(|t, e: &gpui::KeyDownEvent, w, cx| {
                 let Some(id) = t.wait else { return };
@@ -147,7 +148,7 @@ impl Settings {
                 }
                 cmd::rebind(id, new, cx);
                 cx.notify();
-            })).children(COMMANDS.iter().enumerate().filter(|(_, c)| c.label().to_lowercase().contains(&q)).map(|(i, c)| {
+            })).children(COMMANDS.iter().enumerate().filter(|(_, c)| fold(c.label()).contains(&q)).map(|(i, c)| {
                 let k = cmd::key_of(c.id, cx);
                 let changed = k != c.key;
                 let id = c.id;

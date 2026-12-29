@@ -138,7 +138,7 @@ const ACTIONS: [&str; 5] = ["", "CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT"
 impl StructurePage {
     fn new(conn: String, t: TableRef, kind: ObjectKind, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let e = core(cx).conn(&conn).map(|c| c.engine).unwrap_or_default();
-        let ddl = cx.new(|cx| Code::new(e, &conn, "", window, cx));
+        let ddl = cx.new(|cx| Code::new(e, &conn, "", window, cx).locked());
         StructurePage { conn, t, kind, old: None, fresh: false, save: None, form: None, pane: Pane::Columns, ddl, error: None, loading: false }
     }
     fn engine(&self, cx: &App) -> Engine {

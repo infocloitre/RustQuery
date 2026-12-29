@@ -94,6 +94,7 @@ impl Peek {
 impl Render for Peek {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let err = self.state.error.clone().filter(|e| e.kind != ErrKind::Cancelled);
+        let failed = err.is_some();
         let doc = self.docs.clone().filter(|d| d.read(cx).how != How::Grid);
         v_flex()
             .size_full()
@@ -109,6 +110,7 @@ impl Render for Peek {
             .child(match (doc, &self.grid) {
                 (Some(d), _) => div().flex_1().min_h_0().child(d),
                 (_, Some(g)) => div().flex_1().min_h_0().child(g.clone()),
+                _ if failed => div(),
                 _ => v_flex().flex_1().items_center().justify_center().child(note(tr("Le résultat s'affiche ici.", "The result appears here."), cx)),
             })
     }
@@ -132,6 +134,8 @@ pub struct BuilderPage {
     db: String,
     schema: String,
     cat: Option<Arc<Catalog>>,
+    /// La lecture de la structure a déjà été demandée.
+    asked: bool,
     error: Option<Str>,
     spec: Spec,
     built: Option<Built>,
@@ -194,11 +198,12 @@ impl BuilderPage {
             db: db.into(),
             schema: schema.into(),
             cat: None,
+            asked: false,
             error: None,
             spec: Spec { limit: Some(100), ..Default::default() },
             built: None,
             problem: None,
-            code: cx.new(|cx| Code::new(e, conn, "", window, cx)),
+            code: cx.new(|cx| Code::new(e, conn, "", window, cx).locked()),
             peek: cx.new(|_| Peek::new(conn)),
             ran: false,
             target: None,
@@ -228,6 +233,7 @@ impl BuilderPage {
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.error = None;
+        self.asked = true;
         let this = cx.entity();
         let id = self.conn.clone();
         window.defer(cx, move |w, cx| {
@@ -870,7 +876,7 @@ impl BuilderPage {
         v_flex()
             .gap_1()
             .children(rows)
-            .child(Button::new("+s").small().ghost().label(tr("+ Tri", "+ Sort")).disabled(first.is_none()).on_click(Self::act(cx, move |t| t.spec.sort.extend(first.clone()))))
+            .child(h_flex().child(Button::new("+s").small().ghost().label(tr("+ Tri", "+ Sort")).disabled(first.is_none()).on_click(Self::act(cx, move |t| t.spec.sort.extend(first.clone())))))
             .child(h_flex().gap_2().text_sm().child(div().w(px(90.)).child(Input::new(&self.limit).small())).child(tr("lignes maximum (vide : sans limite)", "rows maximum (empty: no limit)")))
     }
 }
@@ -921,6 +927,10 @@ impl Render for BuilderPage {
         let filter = self.filter(vec![], &root, window, cx);
         let fields = self.fields(window, cx);
         let ready = self.cat.is_some();
+        // Onglet restauré : la structure est lue dès que la connexion est ouverte ailleurs.
+        if !ready && !self.asked && core(cx).sessions.contains_key(&self.conn) {
+            self.load(window, cx);
+        }
         let hint = match e {
             Engine::SqlServer => tr("SQL Server : la limite s'écrit TOP.", "SQL Server: the limit is written TOP."),
             Engine::Mongo => tr("La commande find est prête pour l'éditeur.", "The find command is ready for the editor."),

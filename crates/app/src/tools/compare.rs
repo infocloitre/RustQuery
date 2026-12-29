@@ -155,7 +155,7 @@ struct Structures {
 
 pub fn structures(conn: &str, db: &str, schema: &str, window: &mut Window, cx: &mut App) {
     let (a, b) = two(conn, db, schema, window, cx);
-    let p = cx.new(|cx| Structures { a, b, diffs: None, on: HashSet::new(), at: 0, left: cx.new(|cx| Code::new(Engine::Postgres, "", "", window, cx)), right: cx.new(|cx| Code::new(Engine::Postgres, "", "", window, cx)), busy: false, error: None });
+    let p = cx.new(|cx| Structures { a, b, diffs: None, on: HashSet::new(), at: 0, left: cx.new(|cx| Code::new(Engine::Postgres, "", "", window, cx).locked()), right: cx.new(|cx| Code::new(Engine::Postgres, "", "", window, cx).locked()), busy: false, error: None });
     open_page(p, window, cx);
 }
 

@@ -297,8 +297,8 @@ impl Render for GenPage {
                 .when_some(self.error.as_ref(), |d, e| d.child(banner(e.full(), true, cx)))
                 .child(v_flex().children(rows))
                 .when(!self.sample.is_empty() && !self.masking, |d| {
-                    let cols: Vec<String> = self.gens.iter().filter(|g| g.1 != Gen::Skip).map(|g| g.0.clone()).collect();
-                    d.child(section(tr("Aperçu", "Preview"), cx)).child(div().id("pv").overflow_x_scroll().child(v_flex().text_sm().child(h_flex().bg(cx.theme().muted).children(cols.iter().map(|c| div().w(px(150.)).flex_shrink_0().px_2().truncate().font_semibold().child(c.clone())))).children(self.sample.iter().map(|r| h_flex().children(r.iter().map(|c| div().w(px(150.)).flex_shrink_0().px_2().truncate().child(c.str())))))))
+                    let cols: Vec<String> = self.gens.iter().map(|g| g.0.clone()).collect();
+                    d.child(section(tr("Aperçu", "Preview"), cx)).child(div().id("pv").overflow_x_scroll().child(v_flex().text_sm().child(h_flex().bg(cx.theme().muted).children(cols.iter().map(|c| div().w(px(150.)).flex_shrink_0().px_2().truncate().font_semibold().child(c.clone())))).children(self.sample.iter().map(|r| h_flex().children(r.iter().map(|c| div().w(px(150.)).flex_shrink_0().px_2().truncate().when(c.is_null(), |d| d.text_color(cx.theme().muted_foreground)).child(if c.is_null() { "—".into() } else { c.str() })))))))
                 })
                 .when(ro, |d| d.child(banner(tr("Connexion en lecture seule.", "Read-only connection."), true, cx)))
                 .child(h_flex().child(Button::new("go").small().primary().label(if self.masking { tr("Masquer…", "Mask…") } else { tr("Générer", "Generate") }).disabled(ro || self.def.is_none()).on_click(cx.listener(|t, _, w, cx| t.go(w, cx))))),

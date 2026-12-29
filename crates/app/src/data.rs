@@ -729,6 +729,8 @@ impl Page for DataPage {
                 if let Some(g) = &self.grid {
                     let h = g.focus_handle(cx);
                     h.focus(window, cx);
+                } else if self.loading.is_none() && self.error.is_none() && core(cx).sessions.contains_key(&self.conn) {
+                    self.load(true, window, cx);
                 }
             }
             _ => {}

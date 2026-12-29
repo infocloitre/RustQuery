@@ -149,6 +149,8 @@ pub struct Code {
     deco: gpui_component::input::TextDecorationCollection,
     work: Task<()>,
     check: bool,
+    /// Texte montré, jamais modifié : aperçus et définitions.
+    readonly: bool,
     dark: bool,
     _subs: Vec<Subscription>,
 }
@@ -180,7 +182,7 @@ impl Code {
                 cx.emit(CodeEvent::Change);
             }
         })];
-        let mut t = Code { editor, engine, aid, deco: deco.unwrap(), work: Task::ready(()), check: true, dark: cx.theme().is_dark(), _subs };
+        let mut t = Code { editor, engine, aid, deco: deco.unwrap(), work: Task::ready(()), check: true, readonly: false, dark: cx.theme().is_dark(), _subs };
         t.paint(window, cx);
         t
     }
@@ -257,13 +259,20 @@ impl Code {
     }
 }
 
+impl Code {
+    pub fn locked(mut self) -> Self {
+        self.readonly = true;
+        self
+    }
+}
+
 impl Render for Code {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.dark != cx.theme().is_dark() {
             self.dark = cx.theme().is_dark();
             self.paint(window, cx);
         }
-        div().size_full().font_family(cx.theme().mono_font_family.clone()).text_size(px(core(cx).set.editor_size)).child(Editor::new(&self.editor).h_full().bordered(false))
+        div().size_full().font_family(cx.theme().mono_font_family.clone()).text_size(px(core(cx).set.editor_size)).child(Editor::new(&self.editor).readonly(self.readonly).h_full().bordered(false))
     }
 }
 

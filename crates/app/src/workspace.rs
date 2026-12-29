@@ -115,6 +115,7 @@ pub struct Tab {
 struct Pane {
     tabs: Vec<Tab>,
     active: usize,
+    scroll: gpui::ScrollHandle,
 }
 
 pub struct Workspace {
@@ -245,9 +246,12 @@ impl Workspace {
     }
 
     fn focus_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        match self.active() {
-            Some(t) => t.page.on(Cmd::Focus, window, cx),
-            None => self.focus.focus(window, cx),
+        // La fenêtre prend toujours le focus : un onglet sans champ de saisie garde ainsi les raccourcis.
+        self.focus.focus(window, cx);
+        let p = &self.panes[self.pane];
+        p.scroll.scroll_to_item(p.active);
+        if let Some(t) = self.active() {
+            t.page.on(Cmd::Focus, window, cx);
         }
     }
 
@@ -274,7 +278,7 @@ impl Workspace {
             let i = self.panes[0].active;
             let t = self.panes[0].tabs.remove(i);
             self.panes[0].active = i.saturating_sub(1).min(self.panes[0].tabs.len() - 1);
-            self.panes.push(Pane { tabs: vec![t], active: 0 });
+            self.panes.push(Pane { tabs: vec![t], ..Default::default() });
             self.pane = 1;
         } else {
             let p = self.panes.pop().unwrap();
@@ -414,6 +418,7 @@ impl Workspace {
             .child(
                 div().w_full().when(focused, |d| d.border_t_2().border_color(cx.theme().primary)).child(
                     TabBar::new(("tabs", n))
+                        .track_scroll(&pane.scroll)
                         .menu(pane.tabs.len() > 6)
                         .children(tabs)
                         .selected_index(pane.active)
