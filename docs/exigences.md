@@ -41,7 +41,7 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | OUT-11 | 5 | `core/monitor.rs`, `app/tools/admin.rs` | `data::recherche_profil_suivi` |
 | OUT-12 | 5 | `core/debugger.rs`, `app/tools/debugger.rs` | `services::deboguer` |
 | PER-01 à 09 | 1 | `app/bench.rs` | `rustquery --bench`, bloquant avant publication |
-| SEC-01 | 1 | `core/secrets.rs` | unitaires de `config` ; coffre Windows non testé |
+| SEC-01 | 1 | `core/secrets.rs` | `secrets::coffre_du_systeme`, sur le vrai coffre dans la CI Windows |
 | SEC-02, 03, 04 | 1 | `core/safety.rs`, `core/session.rs`, `core/grid.rs` | unitaires de `safety`, `drivers::transactions_et_lecture_seule` |
 | SEC-05 | 1 | `core/ai.rs` | `services::intelligence_artificielle` |
 | ERG-01 à 05 | 1 | `core/lib.rs`, `core/error.rs`, `app/cmd.rs`, `app/settings.rs` | à la main |

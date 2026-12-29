@@ -64,12 +64,26 @@ jobs:
           # Compte du PostgreSQL jetable fourni avec la machine de GitHub, documenté publiquement.
           set -o pipefail
           target/release/rustquery.exe --bench postgres://postgres:root@127.0.0.1:5432/postgres | tee mesures.txt
+      - name: Capture d'écran
+        shell: pwsh
+        run: |
+          $p = Start-Process target/release/rustquery.exe -ArgumentList '--data', "$env:RUNNER_TEMP\capture" -PassThru
+          Start-Sleep 8
+          if ($p.HasExited) { throw "L'application s'est arrêtée au démarrage" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          $b.Save("$pwd\capture.png")
+          Stop-Process $p
       - name: Garder les mesures
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mesures
-          path: mesures.txt
+          path: |
+            mesures.txt
+            capture.png
           if-no-files-found: ignore
       - name: Assembler
         shell: bash
