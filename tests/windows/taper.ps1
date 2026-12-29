@@ -30,8 +30,16 @@ Add-Type -Namespace Rq -Name Win -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
 [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
 '@
-# WM_SETTEXT dans le champ, puis BM_CLICK sur le bouton.
-$r = [Rq.Win]::SendMessageW([IntPtr]$edit.Current.NativeWindowHandle, 0x000C, [IntPtr]::Zero, $Texte)
-Start-Sleep -Milliseconds 300
+# Tout sélectionner (EM_SETSEL), puis une frappe par caractère (WM_CHAR) : un texte posé d'un bloc serait ignoré.
+$h = [IntPtr]$edit.Current.NativeWindowHandle
+$null = [Rq.Win]::PostMessageW($h, 0x00B1, [IntPtr]::Zero, [IntPtr](-1))
+foreach ($x in $Texte.ToCharArray()) { $null = [Rq.Win]::PostMessageW($h, 0x0102, [IntPtr][int]$x, [IntPtr]::Zero) }
+Start-Sleep -Milliseconds 800
+# BM_CLICK sur le bouton.
 $p = [Rq.Win]::PostMessageW([IntPtr]$ok.Current.NativeWindowHandle, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-Write-Output "robot : champ rempli ($r), bouton $($ok.Current.Name) ($p)"
+Write-Output "robot : bouton $($ok.Current.Name) ($p)"
+Start-Sleep -Seconds 2
+foreach ($d in $A::RootElement.FindAll($T::Descendants, $c)) {
+    Write-Output "robot : encore ouverte : $($d.Current.Name)"
+    $d.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -in 'Edit', 'Static', 'Element', 'CtrlNotifySink', 'Button' } | ForEach-Object { Write-Output "  $($_.Current.AutomationId) [$($_.Current.ClassName)] $($_.Current.Name)" }
+}

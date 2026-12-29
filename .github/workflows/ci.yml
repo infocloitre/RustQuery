@@ -81,6 +81,15 @@ jobs:
           # Compte du PostgreSQL jetable fourni avec la machine de GitHub, documenté publiquement.
           set -o pipefail
           target/release/rustquery.exe --bench postgres://postgres:root@127.0.0.1:5432/postgres | tee mesures.txt
+      - name: Assembler
+        shell: bash
+        run: |
+          mkdir RustQuery
+          cp target/release/rustquery.exe target/release/rustquery-cli.exe LICENSE README.md RustQuery/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustQuery-windows-x64
+          path: RustQuery
       - name: SQL Server Express et comptes Windows
         shell: pwsh
         run: |
@@ -115,12 +124,3 @@ jobs:
             mesures.txt
             ecrans
           if-no-files-found: ignore
-      - name: Assembler
-        shell: bash
-        run: |
-          mkdir RustQuery
-          cp target/release/rustquery.exe target/release/rustquery-cli.exe LICENSE README.md RustQuery/
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RustQuery-windows-x64
-          path: RustQuery
