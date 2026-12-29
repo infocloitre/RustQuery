@@ -197,6 +197,31 @@ async fn intelligence_artificielle() {
     assert!(ai::ask(&ai::Config::default(), "", &p, &CancellationToken::new()).await.is_err());
 }
 
+/// Requête écrite par un vrai modèle local, puis exécutée (critère du lot 5). RQ_OLLAMA : nom du modèle.
+#[tokio::test(flavor = "multi_thread")]
+async fn ollama_reel() {
+    let Ok(model) = std::env::var("RQ_OLLAMA") else { return println!("RQ_OLLAMA absent : vrai modèle non testé") };
+    let s = open(Engine::Postgres).await;
+    let (db, sc) = seed(&s, "ollama").await;
+    let cat = complete::Catalog::load(&s, &db, &sc).await.unwrap();
+    let cfg = ai::Config { provider: ai::Provider::Ollama, model: model.clone(), ..Default::default() };
+    assert!(cfg.local());
+    assert!(ai::models(&cfg, "").await.unwrap().contains(&model));
+    let p = ai::prompt(&cfg, &cat, &ai::Task::Generate("le nom de chaque client avec le montant total de ses commandes".into()));
+    // Un petit modèle se trompe parfois : trois essais, comme le ferait une personne.
+    let mut log = vec![];
+    for _ in 0..3 {
+        let a = ai::ask(&cfg, "", &p, &CancellationToken::new()).await.unwrap();
+        let sql = a.sql.unwrap_or_default();
+        println!("{sql}\n");
+        match s.rows(&db, sql.trim_end().trim_end_matches(';')).await {
+            Ok((_, r)) if r.iter().any(|r| r.iter().any(|v| v.str() == "Client A") && r.iter().any(|v| v.str() == "12410.50")) => return,
+            r => log.push(format!("{sql}\n→ {r:?}")),
+        }
+    }
+    panic!("{}", log.join("\n\n"));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn code_appareil_entra() {
     let n = Arc::new(Mutex::new(0));

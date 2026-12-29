@@ -19,6 +19,8 @@ pub mod error;
 pub mod export;
 pub mod grid;
 pub mod import;
+#[cfg(any(windows, feature = "kerberos"))]
+mod kerberos;
 pub mod lexer;
 pub mod model;
 pub mod mongo_lang;

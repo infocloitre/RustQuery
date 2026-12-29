@@ -42,11 +42,11 @@ impl Mongo {
         o.connect_timeout = Some(std::time::Duration::from_secs(10));
         let mech = match c.auth {
             Auth::Integrated => {
-                #[cfg(feature = "kerberos")]
+                #[cfg(any(windows, feature = "kerberos"))]
                 {
                     Some(AuthMechanism::Gssapi)
                 }
-                #[cfg(not(feature = "kerberos"))]
+                #[cfg(not(any(windows, feature = "kerberos")))]
                 return Err(Error::unsupported(tr("Kerberos pour MongoDB demande une version compilée avec l'option « kerberos ».", "Kerberos for MongoDB needs a build with the \"kerberos\" feature.")));
             }
             Auth::Ldap => Some(AuthMechanism::Plain),

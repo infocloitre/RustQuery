@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::config::{Auth, TlsMode};
-use crate::tr;
+
 use futures::TryStreamExt;
 use sqlx::postgres::{PgConnectOptions, PgConnection, PgSslMode, PgTypeKind, PgValueFormat};
 use sqlx::{AssertSqlSafe, Column as _, Connection as _, Either, Executor, Row as _, TypeInfo, ValueRef};
@@ -27,9 +27,6 @@ impl Pg {
     }
     fn options(&self, db: &str) -> Result<PgConnectOptions> {
         let c = &self.t.cfg;
-        if c.auth == Auth::Integrated {
-            return Err(Error::unsupported(tr("Le pilote PostgreSQL ne gère pas encore Kerberos (GSSAPI). Utilisez LDAP ou un mot de passe.", "The PostgreSQL driver does not support Kerberos (GSSAPI) yet. Use LDAP or a password.")));
-        }
         let mut o = PgConnectOptions::new_without_pgpass().host(&c.host).port(c.port).username(&c.user).application_name("RustQuery").statement_cache_capacity(0).ssl_mode(match c.tls.mode {
             TlsMode::Disable => PgSslMode::Disable,
             TlsMode::Prefer => PgSslMode::Prefer,
@@ -37,6 +34,14 @@ impl Pg {
             TlsMode::VerifyCa => PgSslMode::VerifyCa,
             TlsMode::VerifyFull => PgSslMode::VerifyFull,
         });
+        if c.auth == Auth::Integrated {
+            #[cfg(any(windows, feature = "kerberos"))]
+            {
+                o = o.gss(crate::kerberos::start);
+            }
+            #[cfg(not(any(windows, feature = "kerberos")))]
+            return Err(Error::unsupported(crate::tr("Kerberos demande Windows, ou une version compilée avec l'option « kerberos ».", "Kerberos needs Windows, or a build with the \"kerberos\" feature.")));
+        }
         if let Some(t) = &self.t.tunnel {
             // Le nom d'hôte reste celui du serveur : le certificat se vérifie à travers le tunnel.
             o = o.hostaddr(std::net::IpAddr::from([127, 0, 0, 1])).port(t.port);

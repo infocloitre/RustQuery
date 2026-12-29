@@ -16,6 +16,7 @@ mod settings;
 mod state;
 mod structure;
 mod tools;
+mod tour;
 mod tree;
 mod workspace;
 
@@ -49,7 +50,7 @@ fn main() {
     let started = std::time::Instant::now();
     rustquery_core::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(|| if bench::requested() { std::env::temp_dir().join(format!("rustquery-bench-{}", std::process::id())) } else { Store::default_dir() });
+    let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(|| if bench::requested() || tour::requested() { std::env::temp_dir().join(format!("rustquery-bench-{}", std::process::id())) } else { Store::default_dir() });
     let store = match Store::open(&dir.join("rustquery.db")) {
         Ok(s) => Arc::new(s),
         Err(e) => {
@@ -57,7 +58,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let vault = Arc::new(if bench::requested() { Vault::memory() } else { Vault::system() });
+    let vault = Arc::new(if bench::requested() || tour::requested() { Vault::memory() } else { Vault::system() });
     let set: state::Settings = store.get("settings").unwrap_or_default();
     set_lang(&set.lang);
 
@@ -94,6 +95,9 @@ fn main() {
             }
             if bench::requested() {
                 bench::start(started, window, cx);
+            }
+            if tour::requested() {
+                tour::start(window, cx);
             }
             cx.new(|cx| Root::new(w, window, cx))
         })

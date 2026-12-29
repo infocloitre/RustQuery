@@ -28,3 +28,5 @@ strip = true
 
 [patch.crates-io]
 tiberius-ng = { path = "third_party/tiberius-ng" }
+sqlx-mysql = { path = "third_party/sqlx-mysql" }
+sqlx-postgres = { path = "third_party/sqlx-postgres" }

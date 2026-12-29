@@ -1,0 +1,23 @@
+dn: dc=rq,dc=test
+objectClass: dcObject
+objectClass: organization
+dc: rq
+o: RustQuery
+
+dn: ou=gens,dc=rq,dc=test
+objectClass: organizationalUnit
+ou: gens
+
+dn: uid=alice,ou=gens,dc=rq,dc=test
+objectClass: inetOrgPerson
+uid: alice
+cn: Alice
+sn: Test
+userPassword: Annuaire1!
+
+dn: uid=alice_ldap,ou=gens,dc=rq,dc=test
+objectClass: inetOrgPerson
+uid: alice_ldap
+cn: Alice
+sn: Test
+userPassword: Annuaire1!

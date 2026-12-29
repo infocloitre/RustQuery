@@ -40,6 +40,21 @@ jobs:
           export RQ_TOOLS="$RUNNER_TEMP/outils" RQ_NET="$RUNNER_TEMP/net"
           cargo test --locked -p rustquery-core --no-fail-fast -- --test-threads 1
       - run: cargo build --locked -p rustquery-cli
+      - name: Kerberos et LDAP (CNX-09)
+        run: |
+          docker compose -f tests/docker/auth/compose.yml up -d --build --wait
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends krb5-user libkrb5-dev libclang-dev
+          export KRB5_CONFIG="$PWD/tests/docker/auth/krb5.conf" KRB5CCNAME="FILE:$RUNNER_TEMP/ticket" RQ_AUTH=1
+          # Compte jetable, défini dans tests/docker/auth.
+          echo 'Annuaire1!' | kinit alice
+          cargo test --locked -p rustquery-core --features kerberos --test auth -- --test-threads 1 --nocapture
+          docker compose -f tests/docker/auth/compose.yml down -v
+      - name: IA locale avec un vrai Ollama (AST-11)
+        run: |
+          docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+          sleep 5
+          docker exec ollama ollama pull qwen2.5-coder:3b
+          RQ_OLLAMA=qwen2.5-coder:3b cargo test --locked -p rustquery-core --test services ollama_reel -- --nocapture
 
   windows:
     name: Application Windows
@@ -64,18 +79,31 @@ jobs:
           # Compte du PostgreSQL jetable fourni avec la machine de GitHub, documenté publiquement.
           set -o pipefail
           target/release/rustquery.exe --bench postgres://postgres:root@127.0.0.1:5432/postgres | tee mesures.txt
-      - name: Capture d'écran
+      - name: SQL Server Express et comptes Windows
         shell: pwsh
         run: |
-          $p = Start-Process target/release/rustquery.exe -ArgumentList '--data', "$env:RUNNER_TEMP\capture" -PassThru
-          Start-Sleep 8
-          if ($p.HasExited) { throw "L'application s'est arrêtée au démarrage" }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $b = New-Object System.Drawing.Bitmap $r.Width, $r.Height
-          [System.Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
-          $b.Save("$pwd\capture.png")
-          Stop-Process $p
+          choco install sql-server-express -y --no-progress | Select-Object -Last 5
+          # Le TCP est fermé à l'installation. Un port dynamique, que le service SQL Browser annonce.
+          $k = (Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server' | Where-Object PSChildName -like 'MSSQL*.SQLEXPRESS').PSPath
+          Set-ItemProperty "$k\MSSQLServer\SuperSocketNetLib\Tcp" Enabled 1
+          Restart-Service 'MSSQL$SQLEXPRESS'
+          Set-Service SQLBrowser -StartupType Manual
+          Start-Service SQLBrowser
+          # Compte jetable, qui disparaît avec la machine.
+          $p = 'Rq1!' + [guid]::NewGuid().ToString('N').Substring(0, 12)
+          echo "::add-mask::$p"
+          net user rqessai $p /add
+          "RQ_WIN_USER=$env:COMPUTERNAME\rqessai:$p" >> $env:GITHUB_ENV
+          'RQ_MSSQL_WIN=localhost\SQLEXPRESS' >> $env:GITHUB_ENV
+      - name: Compte Windows (CNX-04)
+        run: cargo test --locked --release -p rustquery-core --test auth -- --nocapture
+      - name: Parcours des écrans et fenêtres de fichiers
+        shell: bash
+        run: |
+          mkdir ecrans
+          export RQ_SHOT="powershell -NoProfile -File tests/windows/capture.ps1" RQ_KEYS="powershell -NoProfile -File tests/windows/taper.ps1"
+          target/release/rustquery.exe --tour 'Server=localhost\SQLEXPRESS;Database=master;Integrated Security=true;TrustServerCertificate=true' "$(cygpath -w "$PWD/ecrans")" | tee ecrans/parcours.txt
+          grep -q 'Parcours réussi' ecrans/parcours.txt
       - name: Garder les mesures
         if: always()
         uses: actions/upload-artifact@v4
@@ -83,7 +111,7 @@ jobs:
           name: mesures
           path: |
             mesures.txt
-            capture.png
+            ecrans
           if-no-files-found: ignore
       - name: Assembler
         shell: bash

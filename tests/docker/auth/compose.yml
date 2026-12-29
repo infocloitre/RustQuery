@@ -1,0 +1,39 @@
+# Authentification d'entreprise (CNX-09) : Kerberos et LDAP contre de vrais serveurs.
+#   docker compose -f tests/docker/auth/compose.yml up -d --build --wait
+#   KRB5_CONFIG=tests/docker/auth/krb5.conf kinit alice
+#   cargo test -p rustquery-core --features kerberos --test auth
+# Percona remplace ici MySQL et MongoDB : LDAP et Kerberos n'y sont pas réservés à l'édition payante.
+services:
+  annuaire:
+    build: .
+    container_name: rq-auth
+    ports: ["127.0.0.1:50088:50088", "127.0.0.1:55433:5432"]
+    volumes: ["cles:/cles"]
+    healthcheck: { test: pg_isready -h 127.0.0.1, interval: 2s, retries: 60 }
+  mysql:
+    image: percona/percona-server:8.4
+    command: >-
+      --plugin-load-add=authentication_ldap_simple.so --loose-authentication-ldap-simple-server-host=rq-auth
+      --loose-authentication-ldap-simple-bind-base-dn=dc=rq,dc=test
+    container_name: rq-auth-my
+    environment: { MYSQL_ROOT_PASSWORD: "Rustquery1!" }
+    ports: ["127.0.0.1:53307:3306"]
+    volumes: ["./mysql.sql:/docker-entrypoint-initdb.d/auth.sql:ro"]
+    depends_on: { annuaire: { condition: service_healthy } }
+    healthcheck: { test: 'mysql -h 127.0.0.1 -uroot -pRustquery1! -e "SELECT 1"', interval: 2s, retries: 60 }
+  mongo:
+    image: percona/percona-server-mongodb:7.0
+    container_name: rq-auth-mongo
+    user: root
+    environment: { KRB5_KTNAME: /cles/mongodb.keytab, KRB5_CONFIG: /krb5.conf }
+    volumes: ["cles:/cles:ro", "./krb5.conf:/krb5.conf:ro", "./mongo.js:/mongo.js:ro"]
+    ports: ["127.0.0.1:57018:27017"]
+    depends_on: { annuaire: { condition: service_healthy } }
+    command: >-
+      mongod --bind_ip_all --auth --tlsMode preferTLS --tlsCertificateKeyFile /cles/mongo.pem --tlsCAFile /cles/ca.crt --tlsAllowConnectionsWithoutCertificates
+      --ldapServers rq-auth:389 --ldapTransportSecurity none
+      --ldapUserToDNMapping '[{match: "(.+)", substitution: "uid={0},ou=gens,dc=rq,dc=test"}]'
+      --setParameter authenticationMechanisms=PLAIN,GSSAPI,SCRAM-SHA-256 --setParameter saslHostName=localhost
+    healthcheck: { test: 'mongosh --quiet /mongo.js', interval: 3s, retries: 40 }
+volumes:
+  cles:

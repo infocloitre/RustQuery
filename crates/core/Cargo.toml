@@ -9,7 +9,7 @@ repository.workspace = true
 [features]
 default = []
 # Kerberos hors Windows (sous Windows, SSPI est toujours disponible). Demande libkrb5.
-kerberos = ["tiberius/integrated-auth-gssapi", "mongodb/gssapi-auth"]
+kerberos = ["tiberius/integrated-auth-gssapi", "mongodb/gssapi-auth", "dep:cross-krb5"]
 
 [dependencies]
 serde.workspace = true
@@ -53,6 +53,12 @@ pdf-writer = "0.12"
 rand = "0.9"
 sha2 = "0.11"
 encoding_rs = "0.8"
+cross-krb5 = { version = "0.4", default-features = false, optional = true }
 dirs = "6"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+
+# Kerberos par le système (SSPI), toujours présent.
+[target.'cfg(windows)'.dependencies]
+cross-krb5 = { version = "0.4", default-features = false }
+mongodb = { version = "3.11", default-features = false, features = ["gssapi-auth"] }
