@@ -28,7 +28,7 @@ pub struct DataPage {
     offset: u64,
     limit: u64,
     total: Option<u64>,
-    rows: usize,
+    pub rows: usize,
     took: u128,
     loading: Option<CancellationToken>,
     error: Option<Error>,
@@ -41,13 +41,12 @@ pub struct DataPage {
     _subs: Vec<Subscription>,
 }
 
-pub fn open(conn: &str, t: TableRef, kind: ObjectKind, first: Vec<(String, String)>, window: &mut Window, cx: &mut App) {
-    if core(cx).conn(conn).is_none() {
-        return;
-    }
+pub fn open(conn: &str, t: TableRef, kind: ObjectKind, first: Vec<(String, String)>, window: &mut Window, cx: &mut App) -> Option<Entity<DataPage>> {
+    core(cx).conn(conn)?;
     let c = conn.to_string();
     let p = cx.new(|cx| DataPage::new(c, t, kind, first, window, cx));
-    open_page(p, window, cx);
+    open_page(p.clone(), window, cx);
+    Some(p)
 }
 
 impl DataPage {
@@ -74,6 +73,10 @@ impl DataPage {
         }
         p.loading = None;
         p
+    }
+
+    pub fn ready(&self) -> bool {
+        self.loading.is_none() && self.def.is_some()
     }
 
     fn engine(&self, cx: &App) -> Engine {

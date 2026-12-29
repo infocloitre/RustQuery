@@ -13,6 +13,8 @@ struct Debug {
     source: String,
     breaks: HashSet<i64>,
     dbg: Option<Debugger>,
+    /// Arrêt de la fonction pendant que le débogueur est occupé.
+    halt: Option<CancellationToken>,
     state: Option<State>,
     /// Oid de la fonction affichée, qui change avec la pile.
     shown: i64,
@@ -28,7 +30,7 @@ pub fn open(conn: &str, db: &str, o: DbObject, window: &mut Window, cx: &mut App
     let (c, d) = (conn.to_string(), db.to_string());
     with_session(conn, window, cx, move |s, window, cx| {
         let p = cx.new(|cx| {
-            let mut p = Debug { conn: c, db: d, o, oid: 0, args: vec![], source: String::new(), breaks: HashSet::new(), dbg: None, state: None, shown: 0, frame: 0, result: None, messages: Default::default(), busy: false, error: None, problem: None };
+            let mut p = Debug { conn: c, db: d, o, oid: 0, args: vec![], source: String::new(), breaks: HashSet::new(), dbg: None, halt: None, state: None, shown: 0, frame: 0, result: None, messages: Default::default(), busy: false, error: None, problem: None };
             p.load(s, window, cx);
             p
         });
@@ -84,6 +86,7 @@ impl Debug {
             match r {
                 Ok((d, stop)) => {
                     t.messages = d.messages.clone();
+                    t.halt = Some(d.cancel.clone());
                     t.dbg = Some(d);
                     t.stopped(stop);
                 }
@@ -102,6 +105,7 @@ impl Debug {
             Stop::Finished(c, r) => {
                 self.state = None;
                 self.dbg = None;
+                self.halt = None;
                 self.shown = self.oid;
                 self.result = Some((c, r));
             }
@@ -120,9 +124,10 @@ impl Debug {
                 Ok(None) => {}
                 Err(e) => {
                     // Une erreur dans la fonction termine le débogage.
-                    t.error = Some(e);
+                    t.error = Some(e).filter(|e| e.kind != ErrKind::Cancelled);
                     t.state = None;
                     t.dbg = None;
+                    t.halt = None;
                     t.shown = t.oid;
                 }
             }
@@ -177,6 +182,9 @@ impl Debug {
         cx.notify();
     }
     fn stop(&mut self, cx: &mut Context<Self>) {
+        if let Some(h) = self.halt.take() {
+            h.cancel();
+        }
         if let Some(d) = self.dbg.take() {
             runtime().spawn(d.abort());
         }
@@ -278,7 +286,7 @@ impl Render for Debug {
                     .child(step("co", I::StepForward, tr("Continuer", "Continue"), Step::Continue))
                     .child(step("ov", I::RedoDot, tr("Pas suivant", "Step over"), Step::Over))
                     .child(step("in", I::ArrowDownToDot, tr("Entrer dans l'appel", "Step into"), Step::Into))
-                    .child(Button::new("st").small().danger().outline().label(tr("Arrêter", "Stop")).disabled(self.dbg.is_none()).on_click(cx.listener(|t, _, _, cx| t.stop(cx))))
+                    .child(Button::new("st").small().danger().outline().label(tr("Arrêter", "Stop")).disabled(self.halt.is_none()).on_click(cx.listener(|t, _, _, cx| t.stop(cx))))
                     .when(self.busy, |d| d.child(Spinner::new().small()))
                     .child(note(tr("Cliquez sur une ligne pour poser un point d'arrêt.", "Click a line to set a breakpoint."), cx)),
             )

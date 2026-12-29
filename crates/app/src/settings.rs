@@ -106,6 +106,7 @@ impl Settings {
                 cx.refresh_windows();
                 let _ = w;
             })))
+            .child(div().text_xs().text_color(cx.theme().muted_foreground).child(tr("Les champs déjà affichés changent de langue au prochain démarrage.", "Fields already on screen switch language at the next start.")))
             .child(field(tr("Thème", "Theme"), choice("theme", now, themes, |t: &'static str, w, cx| crate::set_theme(t, w, cx))))
             .child(field(tr("Taille du texte de l'éditeur", "Editor text size"), div().w(px(90.)).child(Input::new(&self.size).small())))
             .child(field(tr("Lignes par page dans une table", "Rows per page in a table"), div().w(px(120.)).child(Input::new(&self.page).small())))

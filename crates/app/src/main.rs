@@ -1,6 +1,7 @@
 //! RustQuery : client de bureau pour PostgreSQL, MySQL, SQL Server et MongoDB.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod bench;
 mod builder;
 mod cmd;
 mod conn;
@@ -46,8 +47,9 @@ fn apply_theme(t: &str, window: Option<&mut Window>, cx: &mut App) {
 
 fn main() {
     let started = std::time::Instant::now();
+    rustquery_core::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(Store::default_dir);
+    let dir = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from).unwrap_or_else(|| if bench::requested() { std::env::temp_dir().join(format!("rustquery-bench-{}", std::process::id())) } else { Store::default_dir() });
     let store = match Store::open(&dir.join("rustquery.db")) {
         Ok(s) => Arc::new(s),
         Err(e) => {
@@ -55,7 +57,7 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let vault = Arc::new(Vault::system());
+    let vault = Arc::new(if bench::requested() { Vault::memory() } else { Vault::system() });
     let set: state::Settings = store.get("settings").unwrap_or_default();
     set_lang(&set.lang);
 
@@ -89,6 +91,9 @@ fn main() {
             });
             if std::env::var_os("RUSTQUERY_TRACE").is_some() {
                 window.on_next_frame(move |_, _| eprintln!("premiere image : {} ms", started.elapsed().as_millis()));
+            }
+            if bench::requested() {
+                bench::start(started, window, cx);
             }
             cx.new(|cx| Root::new(w, window, cx))
         })

@@ -19,7 +19,7 @@ pub struct Pipeline {
 
 /// Étapes proposées : nom, corps de départ, explication en français et en anglais.
 pub const STAGES: &[(&str, &str, &str, &str)] = &[
-    ("$match", "{ champ: \"valeur\" }", "Garder certains documents", "Keep some documents"),
+    ("$match", "{ }", "Garder certains documents", "Keep some documents"),
     ("$group", "{ _id: \"$champ\", total: { $sum: 1 } }", "Regrouper et calculer", "Group and compute"),
     ("$project", "{ champ: 1, _id: 0 }", "Choisir les champs", "Pick fields"),
     ("$sort", "{ champ: -1 }", "Trier", "Sort"),

@@ -256,6 +256,36 @@ fn canon(v: &Cell, k: Kind) -> String {
     }
 }
 
+/// Plus petit écart qu'une colonne de date ou d'heure sait garder, en nanosecondes.
+fn tick(e: Engine, c: Option<&ColumnDef>) -> i64 {
+    let t = c.map(|c| c.type_name.to_lowercase()).unwrap_or_default();
+    let digits = t.split_once('(').and_then(|x| x.1.split(')').next()?.trim().parse::<u32>().ok());
+    let n = match (e, t.as_str()) {
+        (Engine::SqlServer, "smalldatetime") => return 60_000_000_000,
+        // Le vieux type `datetime` arrondit à 3 ou 4 ms.
+        (Engine::SqlServer, "datetime") => return 4_000_000,
+        (Engine::SqlServer, _) => digits.unwrap_or(7),
+        (Engine::Postgres, _) => digits.unwrap_or(6),
+        (Engine::MySql, _) => digits.unwrap_or(0),
+        (Engine::Mongo, _) => 3,
+    };
+    10i64.pow(9 - n.min(9))
+}
+
+/// Même instant, à la précision de la cible près : SQL Server garde 7 décimales, PostgreSQL 6, MongoDB 3.
+fn same_time(a: &str, b: &str, tick: i64) -> bool {
+    use chrono::NaiveDateTime;
+    let at = |s: &str| {
+        let day = format!("{s} 00:00:00");
+        let hour = format!("2000-01-01 {s}");
+        [s, &day, &hour].into_iter().find_map(|s| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S%.f").ok())
+    };
+    match (at(a), at(b)) {
+        (Some(x), Some(y)) => (x - y).num_nanoseconds().is_some_and(|d| d.abs() < tick),
+        _ => false,
+    }
+}
+
 async fn load(s: &Session, t: &TableRef, cancel: &CancellationToken, progress: &(dyn Fn(u64) + Send + Sync)) -> Result<ResultSet> {
     let e = s.engine();
     let q = if e == Engine::Mongo { format!("db.getCollection({}).find({{}})", serde_json::Value::String(t.name.clone())) } else { format!("SELECT * FROM {}", e.full(t)) };
@@ -284,10 +314,10 @@ pub async fn compare_data(src: &Session, a: &TableRef, dst: &Session, b: &TableR
     let def = dst.table(b).await?;
     let key = def.row_key().ok_or_else(|| Error::invalid(grid::read_only_reason(&def).unwrap_or_default()))?;
     let (sa, sb) = tokio::try_join!(load(src, a, cancel, progress), load(dst, b, cancel, &|_| {}))?;
-    tokio::task::block_in_place(|| diff_sets(&sa, &sb, &def, key, max, cancel))
+    tokio::task::block_in_place(|| diff_sets(dst.engine(), &sa, &sb, &def, key, max, cancel))
 }
 
-fn diff_sets(sa: &ResultSet, sb: &ResultSet, def: &TableDef, key: Vec<String>, max: usize, cancel: &CancellationToken) -> Result<DataDiff> {
+fn diff_sets(e: Engine, sa: &ResultSet, sb: &ResultSet, def: &TableDef, key: Vec<String>, max: usize, cancel: &CancellationToken) -> Result<DataDiff> {
     use std::hash::{Hash, Hasher};
     let ca = sa.columns();
     let cb = if sb.is_empty() && sb.is_docs() { ca.clone() } else { sb.columns() };
@@ -300,6 +330,7 @@ fn diff_sets(sa: &ResultSet, sb: &ResultSet, def: &TableDef, key: Vec<String>, m
     let pick = |from: &[Column]| -> Vec<Option<usize>> { columns.iter().map(|c| from.iter().position(|x| x.name.eq_ignore_ascii_case(&c.name))).collect() };
     let (pa, pb) = (pick(&ca), pick(&cb));
     let kinds: Vec<Kind> = columns.iter().map(|c| def.column(&c.name).map_or(c.kind, |d| d.kind)).collect();
+    let ticks: Vec<i64> = columns.iter().map(|c| tick(e, def.column(&c.name))).collect();
     let ki: Vec<usize> = key.iter().map(|k| columns.iter().position(|c| c.name.eq_ignore_ascii_case(k)).ok_or_else(|| Error::invalid(format!("{} {k}", tr("Clé absente de la source :", "Key missing in the source:"))))).collect::<Result<_>>()?;
     let project = |r: &Row, p: &[Option<usize>]| -> Row { p.iter().map(|i| i.and_then(|i| r.get(i)).cloned().unwrap_or_default()).collect() };
     let k = |r: &Row| ki.iter().map(|i| canon(&r[*i], kinds[*i])).collect::<Vec<_>>().join("\u{1}");
@@ -324,11 +355,24 @@ fn diff_sets(sa: &ResultSet, sb: &ResultSet, def: &TableDef, key: Vec<String>, m
             let r = project(r, &pa);
             match index.remove(&k(&r)) {
                 Some((_, x)) if x == h(&r) => out.same += 1,
-                _ if out.rows.len() >= max => out.truncated = true,
+                None if out.rows.len() >= max => out.truncated = true,
                 None => out.rows.push(RowDiff { state: State::Added, source: Some(r), target: None, columns: vec![] }),
                 Some((i, _)) => {
                     let t = project(&sb.rows(i..i + 1)?.pop().unwrap_or_default(), &pb);
-                    let d = (0..r.len()).filter(|c| canon(&r[*c], kinds[*c]) != canon(&t[*c], kinds[*c])).collect();
+                    let d: Vec<usize> = (0..r.len())
+                        .filter(|c| {
+                            let (x, y) = (canon(&r[*c], kinds[*c]), canon(&t[*c], kinds[*c]));
+                            x != y && !(matches!(kinds[*c], Kind::DateTime | Kind::Time) && same_time(&x, &y, ticks[*c]))
+                        })
+                        .collect();
+                    if d.is_empty() {
+                        out.same += 1;
+                        continue;
+                    }
+                    if out.rows.len() >= max {
+                        out.truncated = true;
+                        continue;
+                    }
                     out.rows.push(RowDiff { state: State::Changed, source: Some(r), target: Some(t), columns: d });
                 }
             }
@@ -378,4 +422,18 @@ pub async fn sync_table(src: &Session, a: &TableRef, dst: &Session, b: &TableRef
         n += grid::apply(dst, &b.db, part).await?;
     }
     Ok((n, d.same))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precision_des_dates() {
+        assert!(same_time("2026-12-29 16:34:34.1433333", "2026-12-29 16:34:34.143333", tick(Engine::Postgres, None)));
+        assert!(same_time("2026-12-29 16:34:34.8566667", "2026-12-29 16:34:34.856667", tick(Engine::Postgres, None)));
+        assert!(!same_time("2026-12-29 16:34:34.143331", "2026-12-29 16:34:34.143333", tick(Engine::Postgres, None)));
+        assert!(!same_time("2026-12-29 16:34:34.1433333", "2026-12-29 16:34:34.1433334", tick(Engine::SqlServer, None)));
+        assert!(!same_time("2026-12-29", "2026-12-28 23:59:59", tick(Engine::MySql, None)));
+    }
 }

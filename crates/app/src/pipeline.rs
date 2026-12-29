@@ -206,10 +206,10 @@ impl Render for PipelinePage {
                             .child(Button::new(("rm", i)).xsmall().ghost().icon(Icon::new(I::X)).on_click(cx.listener(move |t, _, w, cx| t.change(w, cx, |t| drop(t.p.stages.remove(i)))))),
                     )
                     .child(div().font_family(cx.theme().mono_font_family.clone()).child(Textarea::new(&self.editors[i].0)))
-                    .child(Button::new(("see", i)).xsmall().when(on, |b| b.primary()).when(!on, |b| b.ghost()).label(tr("Aperçu après cette étape", "Preview after this stage")).on_click(cx.listener(move |t, _, w, cx| {
+                    .child(h_flex().child(Button::new(("see", i)).xsmall().when(on, |b| b.primary()).when(!on, |b| b.ghost()).label(tr("Aperçu après cette étape", "Preview after this stage")).on_click(cx.listener(move |t, _, w, cx| {
                         t.at = i + 1;
                         t.preview(w, cx);
-                    })))
+                    }))))
             })
             .collect();
         let left = v_flex().size_full().child(
@@ -220,13 +220,13 @@ impl Render for PipelinePage {
                 .child(Button::new("send").small().outline().label(tr("Vers l'éditeur", "To the editor")).on_click(cx.listener(|t, _, w, cx| t.send(false, w, cx))))
                 .child(Button::new("run").small().primary().icon(Icon::new(I::Play)).label(tr("Exécuter", "Run")).on_click(cx.listener(|t, _, w, cx| t.send(true, w, cx)))),
         )
-        .child(div().id("st").flex_1().min_h_0().overflow_y_scroll().p_3().child(v_flex().gap_2().child(Button::new("zero").xsmall().when(self.at == 0, |b| b.primary()).when(self.at != 0, |b| b.ghost()).label(tr("Aperçu de la collection", "Preview the collection")).on_click(cx.listener(|t, _, w, cx| {
+        .child(div().id("st").flex_1().min_h_0().overflow_y_scroll().p_3().child(v_flex().gap_2().child(h_flex().child(Button::new("zero").xsmall().when(self.at == 0, |b| b.primary()).when(self.at != 0, |b| b.ghost()).label(tr("Aperçu de la collection", "Preview the collection")).on_click(cx.listener(|t, _, w, cx| {
             t.at = 0;
             t.preview(w, cx);
-        }))).children(stages).child(Button::new("add").small().ghost().label(tr("+ Étape", "+ Stage")).on_click(cx.listener(|t, _, w, cx| t.change(w, cx, |t| {
+        })))).children(stages).child(h_flex().child(Button::new("add").small().ghost().label(tr("+ Étape", "+ Stage")).on_click(cx.listener(|t, _, w, cx| t.change(w, cx, |t| {
             t.p.stages.push(Stage::new("$match"));
             t.at = t.p.stages.len();
-        }))))));
+        })))))));
         let head = if self.at == 0 { tr("Documents de la collection", "Documents of the collection").to_string() } else { format!("{} {}", tr("Après l'étape", "After stage"), self.at) };
         let right = v_flex().size_full().border_l_1().border_color(cx.theme().border).child(div().px_3().py_2().font_semibold().text_sm().child(format!("{head} · 20 documents max"))).when_some(self.problem.clone(), |d, p| d.child(banner(p, true, cx))).child(div().flex_1().min_h_0().child(self.peek.clone()));
         h_resizable("pipe").child(resizable_panel().child(left)).child(resizable_panel().child(right))

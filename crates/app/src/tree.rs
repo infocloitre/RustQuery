@@ -51,7 +51,7 @@ pub struct Tree {
     dbs: HashMap<String, Vec<String>>,
     favorites: HashMap<String, Vec<Favorite>>,
     queries: Vec<SavedQuery>,
-    filter: Entity<InputState>,
+    pub filter: Entity<InputState>,
     selected: String,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
@@ -134,7 +134,11 @@ impl Tree {
         })
     }
 
-    fn rebuild(&mut self, cx: &mut Context<Self>) {
+    pub fn len(&self) -> usize {
+        self.lines.len()
+    }
+
+    pub fn rebuild(&mut self, cx: &mut Context<Self>) {
         let f = fold(val(&self.filter, cx).trim());
         let mut out = vec![];
         let c = core(cx);

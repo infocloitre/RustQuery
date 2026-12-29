@@ -305,7 +305,7 @@ pub struct QueryPage {
     pub code: Entity<Code>,
     runner: Option<Arc<Runner>>,
     manual: bool,
-    exec: Option<Arc<Execution>>,
+    pub exec: Option<Arc<Execution>>,
     state: ExecState,
     shown: Vec<Shown>,
     pane: Pane,
@@ -424,6 +424,11 @@ impl QueryPage {
             self.attach(&s, window, cx);
         }
         cx.notify();
+    }
+
+    /// Dernière grille de résultat.
+    pub fn grid(&self) -> Option<&Entity<Grid>> {
+        self.shown.last().map(|s| &s.grid)
     }
 
     fn running(&self) -> bool {
@@ -1036,7 +1041,7 @@ pub fn plan_view(p: &Plan, cx: &App) -> impl IntoElement + use<> {
                 .child(
                     h_flex()
                         .gap_3()
-                        .child(h_flex().flex_1().min_w_0().gap_2().pl(px(d as f32 * 20.)).child(Icon::new(I::CornerDownRight).xsmall().text_color(cx.theme().muted_foreground)).child(div().font_semibold().child(x.op.clone())).child(div().truncate().child(x.target.clone())))
+                        .child(h_flex().flex_1().min_w_0().gap_2().pl(px(d as f32 * 20.)).child(Icon::new(I::CornerDownRight).xsmall().text_color(cx.theme().muted_foreground)).child(div().truncate().font_semibold().child(x.op.clone())).child(div().truncate().child(x.target.clone())))
                         .child(h_flex().w(px(120.)).flex_shrink_0().gap_2().child(div().flex_1().h(px(6.)).rounded_full().bg(cx.theme().muted).child(div().h_full().rounded_full().bg(c).w(relative(x.share.clamp(0., 1.) as f32)))).child(format!("{:.0} %", x.share * 100.)))
                         .child(head(100., &n(x.est_rows)))
                         .child(head(100., &n(x.rows)))

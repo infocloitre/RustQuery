@@ -72,6 +72,8 @@ impl std::ops::DerefMut for MetaGuard {
 
 impl Session {
     pub async fn open(cfg: Connection, secrets: Secrets) -> Result<Arc<Session>> {
+        // Sans cela, pas de messages du serveur : ne dépend pas d'un oubli de l'appelant.
+        crate::init();
         let driver = driver::open(cfg.clone(), secrets).await?;
         let mut conn = driver.connect("", cfg.read_only).await?;
         let version = driver.version(&mut *conn).await.unwrap_or_default();

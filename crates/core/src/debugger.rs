@@ -56,7 +56,8 @@ pub struct Debugger {
     id: i64,
     target: Option<Target>,
     pub messages: Arc<Mutex<Vec<String>>>,
-    cancel: CancellationToken,
+    /// Interrompt la fonction, même pendant un pas.
+    pub cancel: CancellationToken,
 }
 
 pub enum Ready {
@@ -106,6 +107,8 @@ impl Debugger {
         let (oid, types) = function(s, db, o).await?;
         let mut target = s.driver.connect(db, false).await?;
         let mut ctl = s.driver.connect(db, false).await?;
+        // Le port du débogueur arrive par un message NOTICE : sans lui, la fonction attendrait sans fin sur le serveur.
+        target.exec("SET client_min_messages = notice".into()).await?;
         target.rows(format!("SELECT plpgsql_oid_debug({oid})").into()).await?;
         let list = args.iter().zip(&types).map(|(v, t)| match v { None => format!("NULL::{}", t.1), Some(v) => format!("{}::{}", e.string(v), t.1) }).collect::<Vec<_>>().join(", ");
         let call = if o.kind == ObjectKind::Procedure { format!("CALL {}({list})", e.table(&o.schema, &o.name)) } else { format!("SELECT * FROM {}({list})", e.table(&o.schema, &o.name)) };

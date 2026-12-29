@@ -379,7 +379,7 @@ impl StructurePage {
             .child(head)
             .children(body)
             .when(self.form.is_some(), |d| {
-                d.child(div().p_2().child(Button::new("+c").small().ghost().label(tr("+ Colonne", "+ Column")).on_click(cx.listener(|t, _, w, cx| {
+                d.child(h_flex().p_2().child(Button::new("+c").small().ghost().label(tr("+ Colonne", "+ Column")).on_click(cx.listener(|t, _, w, cx| {
                     let e = t.engine(cx);
                     let c = Self::column(&ColumnDef { type_name: types(e)[types(e).iter().position(|t| t.contains("char")).unwrap_or(0)].into(), nullable: true, ..Default::default() }, false, false, w, cx);
                     c.name.update(cx, |i, cx| i.focus(w, cx));
