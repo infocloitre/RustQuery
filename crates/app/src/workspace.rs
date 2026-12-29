@@ -143,7 +143,12 @@ pub fn open_page<T: Page>(page: Entity<T>, window: &mut Window, cx: &mut App) {
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tree = cx.new(|cx| Tree::new(window, cx));
-        let _subs = vec![cx.observe_global::<Core>(|_, cx| cx.notify()), cx.observe(&tree, |_, _, cx| cx.notify())];
+        let _subs = vec![
+            cx.observe_global::<Core>(|_, cx| cx.notify()),
+            cx.observe(&tree, |_, _, cx| cx.notify()),
+            // Le champ actif a disparu (formulaire fermé) : sans cela, les raccourcis ne répondraient plus.
+            cx.on_focus_lost(window, |w, window, cx| w.focus.focus(window, cx)),
+        ];
         // Les onglets sont gardés chaque seconde s'ils ont changé : une coupure ne perd presque rien.
         cx.spawn_in(window, async move |this, cx| loop {
             cx.background_executor().timer(std::time::Duration::from_secs(1)).await;

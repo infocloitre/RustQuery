@@ -509,6 +509,14 @@ fn place_menu(c: &str, d: &str, s: &str, m: PopupMenu, cx: &App) -> PopupMenu {
             let one = match kind {
                 ObjectKind::Table => tr("Nouvelle table…", "New table…").to_string(),
                 ObjectKind::Collection => tr("Nouvelle collection…", "New collection…").into(),
+                ObjectKind::View => tr("Nouvelle vue…", "New view…").into(),
+                ObjectKind::MatView => tr("Nouvelle vue matérialisée…", "New materialized view…").into(),
+                ObjectKind::Function => tr("Nouvelle fonction…", "New function…").into(),
+                ObjectKind::Procedure => tr("Nouvelle procédure…", "New procedure…").into(),
+                ObjectKind::Trigger => tr("Nouveau déclencheur…", "New trigger…").into(),
+                ObjectKind::Sequence => tr("Nouvelle séquence…", "New sequence…").into(),
+                ObjectKind::Event => tr("Nouvel événement…", "New event…").into(),
+                ObjectKind::Synonym => tr("Nouveau synonyme…", "New synonym…").into(),
                 k => format!("{} : {}…", tr("Créer", "Create"), k.plural()),
             };
             m = m.item(item(I::Plus, one, move |w, cx| crate::structure::create(&c, &d, &s, kind, w, cx)));

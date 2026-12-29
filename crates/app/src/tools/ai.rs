@@ -181,8 +181,10 @@ impl Render for Ai {
                             });
                         }))))
                     })
-                    .child(section(tr("Réponse", "Answer"), cx))
-                    .child(gpui_component::text::TextView::markdown("answer", t.clone()))
+                    // Une réponse réduite à la requête est déjà affichée au-dessus.
+                    .when(c.is_none() || !t.trim().starts_with("```") || t.matches("```").count() != 2 || !t.trim().ends_with("```"), |d| {
+                        d.child(section(tr("Réponse", "Answer"), cx)).child(gpui_component::text::TextView::markdown("answer", t.clone()))
+                    })
                 }),
         )
     }

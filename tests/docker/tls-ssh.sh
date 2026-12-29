@@ -28,6 +28,8 @@ echo 'rqssh:Tunnel1!' | $SUDO chpasswd
 $SUDO mkdir -p /home/rqssh/.ssh /run/sshd
 $SUDO cp "$D/id.pub" /home/rqssh/.ssh/authorized_keys
 $SUDO chown -R rqssh /home/rqssh/.ssh
+# sshd refuse la clé si le groupe peut écrire dans ces dossiers.
+$SUDO chmod go-w /home/rqssh && $SUDO chmod 700 /home/rqssh/.ssh && $SUDO chmod 600 /home/rqssh/.ssh/authorized_keys
 $SUDO cp "$D/hostkey" /etc/ssh/rq_hostkey && $SUDO chown root /etc/ssh/rq_hostkey && $SUDO chmod 600 /etc/ssh/rq_hostkey
 printf 'Port 52222\nListenAddress 127.0.0.1\nHostKey /etc/ssh/rq_hostkey\nPidFile %s/sshd.pid\nPasswordAuthentication yes\nKbdInteractiveAuthentication no\nUsePAM yes\nAllowTcpForwarding yes\n' "$D" > "$D/sshd_config"
 [ -f "$D/sshd.pid" ] && $SUDO kill "$(cat "$D/sshd.pid")" 2>/dev/null || true

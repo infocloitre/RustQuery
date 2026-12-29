@@ -88,6 +88,10 @@ pub async fn refresh(c: &Connection, refresh: &str) -> Result<Token> {
 pub async fn secrets(v: &secrets::Vault, c: &Connection) -> Result<Secrets> {
     let get = |k: &str| v.get(&format!("{}/{k}", c.id)).unwrap_or_default();
     let mut s = Secrets { password: get("password"), ssh: get("ssh") };
+    // Là où aucun coffre n'existe : application, ligne de commande et tâches planifiées.
+    if s.password.is_empty() && c.auth == Auth::Password {
+        s.password = std::env::var("RUSTQUERY_PASSWORD").unwrap_or_default();
+    }
     if c.auth == Auth::Entra {
         let t = get("entra");
         if t.is_empty() {

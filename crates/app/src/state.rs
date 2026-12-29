@@ -118,14 +118,10 @@ fn open(cfg: Connection, given: Option<Secrets>, window: &mut Window, cx: &mut A
         window,
         cx,
         async move {
-            let mut s = match given {
+            let s = match given {
                 Some(s) => s,
                 None => entra::secrets(&vault, &c).await?,
             };
-            // Même variable que la ligne de commande : utile là où aucun coffre n'existe.
-            if s.password.is_empty() {
-                s.password = std::env::var("RUSTQUERY_PASSWORD").unwrap_or_default();
-            }
             if c.auth == Auth::Password && s.password.is_empty() && !c.user.is_empty() && !asked {
                 return Ok(None);
             }

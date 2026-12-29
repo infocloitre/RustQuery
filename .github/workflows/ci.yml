@@ -33,7 +33,10 @@ jobs:
           bash tests/docker/tls-ssh.sh "$RUNNER_TEMP/net"
       - name: Tests
         run: |
+          # Clé jetable du tunnel de test, avec sa phrase de passe.
+          printf '#!/bin/sh\necho phrase\n' > "$RUNNER_TEMP/phrase" && chmod +x "$RUNNER_TEMP/phrase"
           eval "$(ssh-agent -s)"
+          SSH_ASKPASS="$RUNNER_TEMP/phrase" SSH_ASKPASS_REQUIRE=force ssh-add "$RUNNER_TEMP/net/id"
           export RQ_TOOLS="$RUNNER_TEMP/outils" RQ_NET="$RUNNER_TEMP/net"
           cargo test --locked -p rustquery-core --no-fail-fast -- --test-threads 1
       - run: cargo build --locked -p rustquery-cli
