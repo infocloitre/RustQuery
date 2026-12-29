@@ -147,9 +147,11 @@ impl Page for Page_ {
     fn place(&self, _: &App) -> (String, String) {
         (self.db.clone(), String::new())
     }
-    fn on(&mut self, c: Cmd, _: &mut Window, _: &mut Context<Self>) {
-        if let (Cmd::Cancel, Some(s)) = (c, &self.stop) {
-            s.cancel();
+    fn on(&mut self, c: Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        match (c, &self.stop) {
+            (Cmd::Cancel, Some(s)) => s.cancel(),
+            (Cmd::Focus, _) => self.input.update(cx, |i, cx| i.focus(window, cx)),
+            _ => {}
         }
     }
     fn closing(&mut self, _: &mut Context<Self>) {

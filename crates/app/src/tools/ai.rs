@@ -118,6 +118,11 @@ impl Page for Ai {
     fn icon(&self) -> I {
         I::Sparkles
     }
+    fn on(&mut self, c: crate::cmd::Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        if c == crate::cmd::Cmd::Focus && self.kind == 0 {
+            self.text.update(cx, |t, cx| t.focus(window, cx));
+        }
+    }
     fn closing(&mut self, _: &mut Context<Self>) {
         if let Some(b) = &self.busy {
             b.cancel();

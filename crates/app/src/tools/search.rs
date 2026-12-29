@@ -28,7 +28,6 @@ pub fn open(conn: &str, db: &str, window: &mut Window, cx: &mut App) {
     pl.update(cx, |p, _| p.with_schema = false);
     let p = cx.new(|cx| {
         let input = text("", tr("Texte à chercher", "Text to search"), window, cx);
-        input.update(cx, |i, cx| i.focus(window, cx));
         let _sub = cx.subscribe_in(&input, window, |t: &mut Search, _, e: &InputEvent, w, cx| {
             if matches!(e, InputEvent::PressEnter { .. }) {
                 t.run(w, cx);
@@ -108,6 +107,7 @@ impl Page for Search {
         match c {
             Cmd::RunAll | Cmd::Refresh => self.run(window, cx),
             Cmd::Cancel => self.stop(),
+            Cmd::Focus => self.input.update(cx, |i, cx| i.focus(window, cx)),
             _ => {}
         }
     }

@@ -313,6 +313,7 @@ pub fn list(window: &mut Window, cx: &mut App) {
                 .child(
                     h_flex()
                         .gap_2()
+                        .flex_wrap()
                         .child(Button::new("db").small().primary().label(tr("Depuis une base…", "From a database…")).on_click(|_, w, cx| {
                             w.close_dialog(cx);
                             let Some((c, d, s)) = ws(cx).read(cx).target(cx).or_else(|| core(cx).conns.first().map(|c| (c.id.clone(), String::new(), String::new()))) else { return };
