@@ -6,7 +6,7 @@ Moteurs : PostgreSQL 13+, MySQL 8.0+, SQL Server 2019+, MongoDB 4.4+.
 
 ## Ce qu'il fait
 
-- **Connexions** : TLS, tunnel SSH, compte Windows, Microsoft Entra ID, groupes, environnements ; lecture seule par défaut en production.
+- **Connexions** : TLS, tunnel SSH, compte Windows, Kerberos, LDAP, Microsoft Entra ID, groupes, environnements ; lecture seule par défaut en production.
 - **Requêtes** : complétion avec jointures, erreurs pendant la frappe, paramètres `:nom`, plan d'exécution en arbre, historique, console.
 - **Assistant** : construire une requête, un `find` ou un pipeline MongoDB sans écrire de code.
 - **Données** : grille modifiable, avec le SQL affiché avant chaque écriture ; documents en grille, arbre ou JSON.
@@ -46,6 +46,8 @@ RQ_NET=/tmp/rq-net cargo test -p rustquery-core -- --test-threads 1
 cargo run --release -p rustquery -- --bench
 ```
 
+Kerberos et LDAP ont leurs propres serveurs : voir `tests/docker/auth/compose.yml`.
+
 La dernière commande mesure les cibles de performance dans la vraie fenêtre et échoue si l'une est dépassée.
 
 ## Organisation
@@ -55,10 +57,10 @@ La dernière commande mesure les cibles de performance dans la vraie fenêtre et
 | `crates/core` | Pilotes, SQL, comparaison, sauvegarde, planificateur… Sans interface |
 | `crates/cli` | Ligne de commande |
 | `crates/app` | Interface GPUI |
-| `third_party/tiberius-ng` | Pilote SQL Server, avec nos corrections |
+| `third_party` | Pilotes SQL Server, PostgreSQL et MySQL, avec [nos corrections](third_party/README.md) |
 
 [Chaque exigence du cahier des charges et son code](docs/exigences.md)
 
 ## Licence
 
-[Apache-2.0](LICENSE). Le pilote de `third_party` garde ses licences d'origine.
+[Apache-2.0](LICENSE). Les pilotes de `third_party` gardent leurs licences d'origine.

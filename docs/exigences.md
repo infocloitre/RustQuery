@@ -7,10 +7,10 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | CNX-01 | 1 | `core/config.rs`, `app/conn.rs` | unitaires de `config` |
 | CNX-02 | 1 | `core/driver/` | `services::tls` |
 | CNX-03 | 1 | `core/ssh.rs` | `services::tunnel_ssh` : mot de passe, clé, agent |
-| CNX-04 | 1 | `core/driver/mssql.rs` | compte SQL seulement ; compte Windows non testé |
+| CNX-04 | 1 | `core/driver/mssql.rs` | `drivers` pour le compte SQL ; `auth::compte_windows` dans la CI Windows |
 | CNX-05, 06 | 1 | `core/config.rs`, `app/conn.rs` | `drivers::transactions_et_lecture_seule` |
 | CNX-07, 08 | 2 | `core/config.rs`, `app/tools/local.rs` | unitaires de `config` |
-| CNX-09 | 4 | `core/entra.rs`, `core/driver/` | `services::code_appareil_entra` contre un faux serveur ; Kerberos et LDAP non testés |
+| CNX-09 | 4 | `core/kerberos.rs`, `core/entra.rs`, `core/driver/` | `auth::kerberos` et `auth::ldap` contre un vrai annuaire ; `services::code_appareil_entra` contre un faux serveur Entra. Kerberos n'existe pas pour MySQL Community, il n'est pas proposé |
 | ARB-01 à 04 | 1, 2 | `app/tree.rs`, `app/palette.rs`, `core/search.rs` | unitaires de `search` |
 | ARB-05 | 3 | `core/search.rs`, `app/tools/search.rs` | `data::recherche_profil_suivi` |
 | ONG-01 à 04 | 1, 2 | `app/workspace.rs` | à la main |
@@ -23,7 +23,7 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | REQ-14 | 3 | `core/console.rs`, `app/tools/console.rs` | `services::console_par_moteur` |
 | AST-01 à 08 | 1, 2 | `core/builder.rs`, `app/builder.rs` | `data::assistant_execute` |
 | AST-09, 10 | 1, 2 | `core/pipeline.rs`, `app/pipeline.rs` | `data::assistant_execute` |
-| AST-11 | 5 | `core/ai.rs`, `app/tools/ai.rs` | `services::intelligence_artificielle` contre un faux Ollama |
+| AST-11 | 5 | `core/ai.rs`, `app/tools/ai.rs` | `services::ollama_reel` avec un vrai modèle local ; `services::intelligence_artificielle` pour ce qui est envoyé |
 | DON-01 à 05, 07 à 10 | 1, 2 | `core/grid.rs`, `app/grid.rs`, `app/data.rs` | `data::grille_lire_corriger_annuler` |
 | DON-06 | 1 | `app/docs.rs` | à la main |
 | DON-11 | 3 | `core/profile.rs` | `data::recherche_profil_suivi` |
@@ -45,3 +45,5 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | SEC-02, 03, 04 | 1 | `core/safety.rs`, `core/session.rs`, `core/grid.rs` | unitaires de `safety`, `drivers::transactions_et_lecture_seule` |
 | SEC-05 | 1 | `core/ai.rs` | `services::intelligence_artificielle` |
 | ERG-01 à 05 | 1 | `core/lib.rs`, `core/error.rs`, `app/cmd.rs`, `app/settings.rs` | à la main |
+
+Tous les écrans sont en plus ouverts un par un par `rustquery --tour` (`app/tour.rs`), dans la CI Windows contre SQL Server, avec un enregistrement et une ouverture de fichier par les fenêtres du système.

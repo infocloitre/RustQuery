@@ -27,7 +27,7 @@ jobs:
       - name: Outils de sauvegarde, certificats et tunnel SSH
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends openssh-server postgresql-client mysql-client
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends openssh-server postgresql-client mysql-client krb5-user libkrb5-dev libclang-dev
           mkdir -p "$RUNNER_TEMP/outils"
           for f in mongodump mongorestore; do docker cp "rq-mongo:/usr/bin/$f" "$RUNNER_TEMP/outils/"; done
           bash tests/docker/tls-ssh.sh "$RUNNER_TEMP/net"
@@ -43,7 +43,6 @@ jobs:
       - name: Kerberos et LDAP (CNX-09)
         run: |
           docker compose -f tests/docker/auth/compose.yml up -d --build --wait
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -yq --no-install-recommends krb5-user libkrb5-dev libclang-dev
           export KRB5_CONFIG="$PWD/tests/docker/auth/krb5.conf" KRB5CCNAME="FILE:$RUNNER_TEMP/ticket" RQ_AUTH=1
           # Compte jetable, défini dans tests/docker/auth.
           echo 'Annuaire1!' | kinit alice
