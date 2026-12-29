@@ -1,0 +1,56 @@
+[package]
+name = "rustquery-core"
+description = "Cœur de RustQuery : sessions, catalogue, dialectes et tâches, sans interface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = []
+# Kerberos hors Windows (sous Windows, SSPI est toujours disponible). Demande libkrb5.
+kerberos = ["tiberius/integrated-auth-gssapi", "mongodb/gssapi-auth"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["compat"] }
+futures = "0.3"
+async-trait = "0.1"
+thiserror = "2"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "mysql", "mysql-rsa", "chrono", "json", "uuid", "bigdecimal"] }
+tiberius = { package = "tiberius-ng", version = "0.14", default-features = false, features = ["tds80", "winauth", "rustls", "chrono", "bigdecimal", "sql-browser-tokio"] }
+mongodb = { version = "3.11", default-features = false, features = ["rustls-tls", "dns-resolver", "compat-3-3-0", "bson-3", "socks5-proxy"] }
+bson = { version = "3", features = ["serde_json-1", "serde", "chrono-0_4"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "rsa"] }
+keyring = "4"
+rusqlite = { version = "0.39", features = ["bundled"] }
+sqlparser = { version = "0.64", features = ["visitor"] }
+sqlformat = "0.5"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+bigdecimal = "0.4"
+tempfile = "3"
+url = "2"
+percent-encoding = "2"
+base64 = "0.22"
+hex = "0.4"
+regex = "1"
+csv = "1"
+quick-xml = "0.43"
+calamine = "0.41"
+rust_xlsxwriter = "0.107"
+parquet = { version = "60", default-features = false, features = ["snap", "zstd", "flate2-rust_backend"] }
+cron = "0.17"
+lettre = { version = "0.11", default-features = false, features = ["tokio1-rustls", "ring", "rustls-native-certs", "smtp-transport", "builder", "hostname"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "form"] }
+usvg = "0.45"
+resvg = "0.45"
+svg2pdf = "0.13"
+rand = "0.9"
+encoding_rs = "0.8"
+dirs = "6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }

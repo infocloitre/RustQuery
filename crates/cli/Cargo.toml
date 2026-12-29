@@ -1,0 +1,16 @@
+[package]
+name = "rustquery-cli"
+description = "Ligne de commande de RustQuery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "rustquery-cli"
+path = "src/main.rs"
+
+[dependencies]
+rustquery-core.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
