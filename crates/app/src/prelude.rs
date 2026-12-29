@@ -297,29 +297,38 @@ pub fn conn_color(c: &Connection, cx: &App) -> Hsla {
     })
 }
 
+/// Attend la réponse d'une fenêtre de fichiers. Un refus du système s'affiche, une annulation ne dit rien.
+fn picked<T: 'static>(r: futures::channel::oneshot::Receiver<gpui::Result<Option<T>>>, window: &mut Window, cx: &mut App, f: impl FnOnce(T, &mut Window, &mut App) + 'static) {
+    window
+        .spawn(cx, async move |cx| {
+            let r = r.await;
+            let _ = cx.update(|w, cx| match r {
+                Ok(Ok(Some(p))) => f(p, w, cx),
+                Ok(Err(e)) => show_error(tr("Fenêtre de fichiers indisponible : tapez le chemin à la main", "File dialog unavailable: type the path by hand"), &Error::new(ErrKind::Io, format!("{e:#}")), w, cx),
+                _ => {}
+            });
+        })
+        .detach();
+}
+
 /// Choisit un fichier à lire avec la fenêtre du système.
 pub fn pick_file(window: &mut Window, cx: &mut App, dir: bool, f: impl FnOnce(PathBuf, &mut Window, &mut App) + 'static) {
     let r = cx.prompt_for_paths(gpui::PathPromptOptions { files: !dir, directories: dir, multiple: false, prompt: None });
-    window
-        .spawn(cx, async move |cx| {
-            if let Ok(Ok(Some(p))) = r.await {
-                if let Some(p) = p.into_iter().next() {
-                    let _ = cx.update(|w, cx| f(p, w, cx));
-                }
-            }
-        })
-        .detach();
+    picked(r, window, cx, move |p: Vec<PathBuf>, w, cx| {
+        if let Some(p) = p.into_iter().next() {
+            f(p, w, cx)
+        }
+    });
 }
 pub fn pick_save(name: &str, window: &mut Window, cx: &mut App, f: impl FnOnce(PathBuf, &mut Window, &mut App) + 'static) {
     let dir = std::env::var_os("USERPROFILE").or(std::env::var_os("HOME")).map(PathBuf::from).unwrap_or_default();
     let r = cx.prompt_for_new_path(&dir, Some(name));
-    window
-        .spawn(cx, async move |cx| {
-            if let Ok(Ok(Some(p))) = r.await {
-                let _ = cx.update(|w, cx| f(p, w, cx));
-            }
-        })
-        .detach();
+    let ext = Path::new(name).extension().map(|e| e.to_os_string());
+    picked(r, window, cx, move |p: PathBuf, w, cx| {
+        // Un nom tapé sans extension reçoit celle du format, sauf si cela écrasait un fichier sans prévenir.
+        let full = ext.filter(|_| p.extension().is_none()).map(|e| p.with_extension(e)).filter(|x| !x.exists());
+        f(full.unwrap_or(p), w, cx)
+    });
 }
 
 /// Champ de fichier : chemin à la main ou bouton « Parcourir ».

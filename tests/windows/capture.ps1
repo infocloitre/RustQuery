@@ -1,4 +1,4 @@
-# Enregistre l'écran dans un fichier PNG.
+﻿# Enregistre l'écran dans un fichier PNG.
 param([string]$Fichier)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
