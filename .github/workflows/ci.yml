@@ -23,7 +23,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - name: Démarrer les moteurs
-        run: docker compose -f tests/docker/compose.yml up -d --build --wait
+        run: |
+          # Ces ports sont dans la plage des connexions sortantes : sans réserve, l'une d'elles peut les prendre.
+          sudo sysctl -w net.ipv4.ip_local_reserved_ports=50088,51433,52222,53306,53307,55432,55433,57017,57018
+          docker compose -f tests/docker/compose.yml up -d --build --wait
       - name: Outils de sauvegarde, certificats et tunnel SSH
         run: |
           sudo apt-get update -q
