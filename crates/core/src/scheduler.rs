@@ -236,6 +236,8 @@ pub async fn serve(st: Arc<Store>, vault: Arc<Vault>, done: impl Fn(Run) + Send 
 /// Commande Windows qui lance le planificateur à l'ouverture de session, sans fenêtre.
 pub fn windows_autostart(exe: &Path, on: bool) -> std::process::Command {
     let mut c = std::process::Command::new("schtasks");
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, crate::NO_CONSOLE);
     if on {
         c.args(["/Create", "/F", "/SC", "ONLOGON", "/TN", "RustQuery", "/RL", "LIMITED", "/TR", &format!("\"{}\" --scheduler", exe.display())]);
     } else {

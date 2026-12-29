@@ -1,6 +1,10 @@
 //! Cœur de RustQuery. Seul ce module parle aux bases et connaît les mots de
 //! passe ; l'interface et la ligne de commande passent par lui.
 
+/// Un programme lancé par l'application n'ouvre pas de console (`CREATE_NO_WINDOW`).
+#[cfg(windows)]
+pub const NO_CONSOLE: u32 = 0x0800_0000;
+
 pub mod ai;
 pub mod backup;
 pub mod builder;

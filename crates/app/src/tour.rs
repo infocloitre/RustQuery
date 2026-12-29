@@ -31,7 +31,10 @@ fn fail(what: &str) -> ! {
 fn call(var: &str, last: &str) -> Option<std::process::Child> {
     let v = std::env::var(var).ok()?;
     let mut w = v.split_whitespace();
-    match std::process::Command::new(w.next()?).args(w).arg(last).spawn() {
+    let mut c = std::process::Command::new(w.next()?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, rustquery_core::NO_CONSOLE);
+    match c.args(w).arg(last).spawn() {
         Ok(c) => Some(c),
         Err(e) => fail(&format!("{var} : {e}")),
     }

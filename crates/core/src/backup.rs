@@ -141,7 +141,12 @@ fn mongo_args(cmd: &mut tokio::process::Command, t: &Target) -> Result<Option<St
     if c.auth == Auth::None || c.user.is_empty() {
         return Ok(None);
     }
-    cmd.arg(format!("--username={}", c.user)).arg(format!("--authenticationDatabase={}", if c.auth == Auth::Ldap { "$external" } else if c.auth_source.is_empty() { "admin" } else { &c.auth_source }));
+    cmd.arg(format!("--username={}", c.user)).arg(format!("--authenticationDatabase={}", if matches!(c.auth, Auth::Ldap | Auth::Integrated) { "$external" } else if c.auth_source.is_empty() { "admin" } else { &c.auth_source }));
+    if c.auth == Auth::Integrated {
+        // Le ticket de la session suffit : aucun mot de passe à donner.
+        cmd.arg("--authenticationMechanism=GSSAPI");
+        return Ok(None);
+    }
     if c.auth == Auth::Ldap {
         cmd.arg("--authenticationMechanism=PLAIN");
     }
@@ -152,7 +157,7 @@ fn mongo_args(cmd: &mut tokio::process::Command, t: &Target) -> Result<Option<St
 /// Lance un outil et suit ses messages.
 async fn launch(mut cmd: tokio::process::Command, stdin: Option<String>, log: Log<'_>, cancel: &CancellationToken) -> Result<()> {
     #[cfg(windows)]
-    cmd.creation_flags(0x0800_0000); // sans fenêtre de console
+    cmd.creation_flags(crate::NO_CONSOLE);
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     let mut p = cmd.spawn()?;
     if let Some(s) = stdin {
