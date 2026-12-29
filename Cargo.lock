@@ -934,6 +934,7 @@ dependencies = [
  "atoi_simd",
  "byteorder",
  "cfb",
+ "chrono",
  "codepage",
  "encoding_rs",
  "fast-float2",
@@ -6686,6 +6687,7 @@ version = "0.107.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aa9eb129d2e27b0ae98885cabe9e6389acfd98c31181294552828b0c6907a248"
 dependencies = [
+ "tempfile",
  "zip",
 ]
 

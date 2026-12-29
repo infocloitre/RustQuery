@@ -233,6 +233,12 @@ impl Conn for MsConn {
     /// Le nombre de lignes vient du protocole, y compris avec des paramètres.
     async fn exec(&mut self, q: Query) -> Result<u64> {
         if q.params.is_empty() {
+            // `execute` passe par sp_executesql : un SET y serait défait à la sortie, un CREATE VIEW refusé.
+            let t = lexer::significant(&q.sql, Engine::SqlServer);
+            if t.first().is_some_and(|t| ["SET", "CREATE", "ALTER", "DROP"].iter().any(|w| t.is(&q.sql, w))) {
+                self.simple(&q.sql).await?;
+                return Ok(0);
+            }
             return Ok(self.c.execute(q.sql.as_str(), &[]).await?.total());
         }
         let mut s = tiberius::Query::new(q.sql.as_str());

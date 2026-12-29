@@ -603,6 +603,7 @@ fn command(db: Option<String>, cmd: Document) -> Op {
     match first {
         "find" | "aggregate" | "listIndexes" | "listCollections" => Op::Cursor { db, cmd },
         "distinct" if db.is_none() => Op::Distinct { cmd },
+        "insert" | "update" | "delete" | "create" | "createIndexes" | "drop" | "dropIndexes" | "collMod" if db.is_none() => Op::Write { cmd },
         _ => Op::Command { db, cmd },
     }
 }

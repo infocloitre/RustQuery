@@ -88,8 +88,7 @@ impl Session {
 
     /// Connexion de service pour une base, rouverte si elle est tombée.
     pub async fn meta(&self, db: &str) -> Result<MetaGuard> {
-        // MySQL et MongoDB atteignent toutes les bases depuis une même connexion.
-        let key = if self.cfg.engine.has_schemas() && db != self.cfg.database { db } else { "" };
+        let key = if db == self.cfg.database { "" } else { db };
         let slot = self.meta.lock().unwrap().entry(key.into()).or_default().clone();
         let mut g = slot.lock_owned().await;
         if let Some(m) = g.as_mut() {
