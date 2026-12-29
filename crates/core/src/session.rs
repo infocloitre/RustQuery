@@ -54,6 +54,8 @@ pub struct Session {
     cache: RwLock<HashMap<(String, String), Arc<Vec<TableDef>>>>,
     names: RwLock<HashMap<(String, String, ObjectKind), Arc<Vec<DbObject>>>>,
     schemas: RwLock<HashMap<String, Arc<Vec<String>>>>,
+    /// Une seule lecture complète du catalogue à la fois.
+    loading: AsyncMutex<()>,
 }
 
 /// Verrou sur une connexion de service.
@@ -77,7 +79,7 @@ impl Session {
         let driver = driver::open(cfg.clone(), secrets).await?;
         let mut conn = driver.connect("", cfg.read_only).await?;
         let version = driver.version(&mut *conn).await.unwrap_or_default();
-        let s = Session { cfg, driver, version, meta: Default::default(), cache: Default::default(), names: Default::default(), schemas: Default::default() };
+        let s = Session { cfg, driver, version, meta: Default::default(), cache: Default::default(), names: Default::default(), schemas: Default::default(), loading: Default::default() };
         s.meta.lock().unwrap().insert(String::new(), Arc::new(AsyncMutex::new(Some(Meta { conn, used: Instant::now() }))));
         Ok(Arc::new(s))
     }
@@ -164,7 +166,14 @@ impl Session {
         if let Some(t) = self.cache.read().unwrap().get(&key) {
             return Ok(t.clone());
         }
-        let v = Arc::new(retry!(self, db, m => self.driver.tables(&mut *m.conn, db, schema, None))?);
+        // Lecture longue sur une grande base : sa propre connexion, pour ne pas retarder l'ouverture d'une table,
+        // et une seule à la fois, car plusieurs écrans la demandent ensemble.
+        let _one = self.loading.lock().await;
+        if let Some(t) = self.cache.read().unwrap().get(&key) {
+            return Ok(t.clone());
+        }
+        let mut c = self.driver.connect(db, true).await?;
+        let v = Arc::new(self.driver.tables(&mut *c, db, schema, None).await?);
         self.cache.write().unwrap().insert(key, v.clone());
         Ok(v)
     }

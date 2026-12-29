@@ -1,0 +1,31 @@
+# Une étiquette v* publie une version, seulement si les tests et les cibles de performance passent.
+name: Version
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  controle:
+    uses: ./.github/workflows/ci.yml
+
+  publier:
+    needs: controle
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RustQuery-windows-x64
+          path: RustQuery
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip -r "RustQuery-$GITHUB_REF_NAME-windows-x64.zip" RustQuery
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS.txt --title "RustQuery $GITHUB_REF_NAME" --generate-notes

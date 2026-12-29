@@ -1,0 +1,79 @@
+# À chaque modification : tests contre les quatre moteurs, puis application Windows et cibles de performance.
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  # Évite d'installer NASM sous Windows.
+  AWS_LC_SYS_PREBUILT_NASM: "1"
+
+jobs:
+  moteurs:
+    name: Tests sur les quatre moteurs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Démarrer les moteurs
+        run: docker compose -f tests/docker/compose.yml up -d --build --wait
+      - name: Outils de sauvegarde, certificats et tunnel SSH
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends openssh-server postgresql-client mysql-client
+          mkdir -p "$RUNNER_TEMP/outils"
+          for f in mongodump mongorestore; do docker cp "rq-mongo:/usr/bin/$f" "$RUNNER_TEMP/outils/"; done
+          bash tests/docker/tls-ssh.sh "$RUNNER_TEMP/net"
+      - name: Tests
+        run: |
+          eval "$(ssh-agent -s)"
+          export RQ_TOOLS="$RUNNER_TEMP/outils" RQ_NET="$RUNNER_TEMP/net"
+          cargo test --locked -p rustquery-core --no-fail-fast -- --test-threads 1
+      - run: cargo build --locked -p rustquery-cli
+
+  windows:
+    name: Application Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests sans serveur
+        run: cargo test --locked -p rustquery-core --lib
+      - name: Compiler
+        run: cargo build --locked --release -p rustquery -p rustquery-cli
+      - name: PostgreSQL de mesure
+        shell: pwsh
+        run: |
+          $s = Get-Service postgresql*
+          Set-Service $s.Name -StartupType Manual
+          Start-Service $s.Name
+      - name: Cibles de performance (PER-01 à PER-09)
+        shell: bash
+        run: |
+          # Compte du PostgreSQL jetable fourni avec la machine de GitHub, documenté publiquement.
+          set -o pipefail
+          target/release/rustquery.exe --bench postgres://postgres:root@127.0.0.1:5432/postgres | tee mesures.txt
+      - name: Garder les mesures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesures
+          path: mesures.txt
+          if-no-files-found: ignore
+      - name: Assembler
+        shell: bash
+        run: |
+          mkdir RustQuery
+          cp target/release/rustquery.exe target/release/rustquery-cli.exe LICENSE README.md RustQuery/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RustQuery-windows-x64
+          path: RustQuery
