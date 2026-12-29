@@ -385,7 +385,7 @@ impl Users {
         let host = text(if e == Engine::Mongo { db } else { "%".into() }, "", window, cx);
         let pass = secret("", window, cx);
         let this = cx.entity();
-        window.open_dialog(cx, move |d, _, _| {
+        dialog(window, cx, move |d, _, _| {
             let (n, h, p, this) = (name.clone(), host.clone(), pass.clone(), this.clone());
             d.title(if role { tr("Nouveau rôle", "New role") } else { tr("Nouvel utilisateur", "New user") }).w(px(480.)).child(
                 v_flex()
@@ -417,7 +417,7 @@ impl Users {
         }, "", window, cx);
         let picked: Entity<HashSet<&'static str>> = cx.new(|_| HashSet::new());
         let this = cx.entity();
-        window.open_dialog(cx, move |d, _, cx| {
+        dialog(window, cx, move |d, _, cx| {
             let (on2, picked2, who, this) = (on.clone(), picked.clone(), who.clone(), this.clone());
             let hint = match e {
                 Engine::MySql => "`base`.*, `base`.`table`, *.*",
@@ -500,7 +500,7 @@ impl Render for Users {
                         .child(h_flex().gap_2().child(div().text_lg().font_semibold().flex_1().child(p.name.clone())).when(!p.role, |h| h.child(Button::new("pw").small().label(tr("Mot de passe…", "Password…")).on_click(cx.listener(move |_, _, w, cx| {
                             let (who, this) = (a.clone(), cx.entity());
                             let i = secret("", w, cx);
-                            w.open_dialog(cx, move |d, _, _| {
+                            dialog(w, cx, move |d, _, _| {
                                 let (i2, who, this) = (i.clone(), who.clone(), this.clone());
                                 d.title(tr("Nouveau mot de passe", "New password")).w(px(420.)).child(v_flex().gap_3().child(Input::new(&i).mask_toggle()).child(h_flex().justify_end().child(Button::new("ok").small().primary().label(tr("Changer…", "Change…")).on_click(move |_, w, cx| {
                                     let c = Change::Password { who: who.clone(), password: val(&i2, cx) };

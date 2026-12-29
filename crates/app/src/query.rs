@@ -529,7 +529,7 @@ impl QueryPage {
             window.subscribe(i, cx, move |_, e: &InputEvent, w, cx| if matches!(e, InputEvent::PressEnter { .. }) { d(w, cx) }).detach();
         }
         let once = std::cell::Cell::new(true);
-        window.open_dialog(cx, move |d, window, cx| {
+        dialog(window, cx, move |d, window, cx| {
             if once.replace(false) {
                 rows[0].1.update(cx, |i, cx| i.focus(window, cx));
             }

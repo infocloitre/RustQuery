@@ -65,7 +65,7 @@ pub fn open(window: &mut Window, cx: &mut App) {
             msg: None,
         }
     });
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let s2 = s.clone();
         let _ = cx;
         d.title(tr("Réglages", "Settings")).w(px(760.)).on_close(move |_, w, cx| s2.update(cx, |s, cx| s.save(w, cx))).child(s.clone())

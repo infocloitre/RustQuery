@@ -41,7 +41,7 @@ pub fn edit(cfg: Option<Connection>, window: &mut Window, cx: &mut App) {
     let cfg = cfg.unwrap_or_else(|| Connection::new(Engine::Postgres));
     let form = cx.new(|cx| Form::new(cfg, new, window, cx));
     let title = if new { tr("Nouvelle connexion", "New connection") } else { tr("Modifier la connexion", "Edit connection") };
-    window.open_dialog(cx, move |d, _, _| d.title(title).w(px(680.)).overlay_closable(false).child(form.clone()));
+    dialog(window, cx, move |d, _, _| d.title(title).w(px(680.)).overlay_closable(false).child(form.clone()));
 }
 
 impl Form {
@@ -382,7 +382,7 @@ pub fn ask_password(cfg: Connection, err: Option<Error>, window: &mut Window, cx
     let d2 = done.clone();
     window.subscribe(&input, cx, move |_, e: &InputEvent, w, cx| if matches!(e, InputEvent::PressEnter { .. }) { d2(w, cx) }).detach();
     let once = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |d, window, cx| {
+    dialog(window, cx, move |d, window, cx| {
         if once.replace(false) {
             input.update(cx, |i, cx| i.focus(window, cx));
         }
@@ -424,7 +424,7 @@ pub fn entra_login(cfg: Connection, window: &mut Window, cx: &mut App, open: Ope
         let stop = CancellationToken::new();
         let (url, user) = (code.url.clone(), code.user_code.clone());
         let (s2, id) = (stop.clone(), cfg.id.clone());
-        window.open_dialog(cx, move |d, _, _| {
+        dialog(window, cx, move |d, _, _| {
             let (url, user, u2, stop, s3, id, id2) = (url.clone(), user.clone(), user.clone(), s2.clone(), s2.clone(), id.clone(), id.clone());
             d.title("Microsoft Entra ID").w(px(480.)).overlay_closable(false).on_cancel(move |_, _, cx| {
                 s3.cancel();

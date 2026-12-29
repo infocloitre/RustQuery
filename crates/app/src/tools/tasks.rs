@@ -212,7 +212,7 @@ fn edit(t: Job, owner: Entity<Tasks>, window: &mut Window, cx: &mut App) {
         owner,
         t,
     });
-    window.open_dialog(cx, move |d, _, _| d.title(tr("Tâche planifiée", "Scheduled task")).w(px(720.)).overlay_closable(false).child(f.clone()));
+    dialog(window, cx, move |d, _, _| d.title(tr("Tâche planifiée", "Scheduled task")).w(px(720.)).overlay_closable(false).child(f.clone()));
 }
 
 impl Render for Form {

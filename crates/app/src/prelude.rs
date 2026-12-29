@@ -68,7 +68,7 @@ pub fn show_error(title: &str, e: &Error, window: &mut Window, cx: &mut App) {
         return;
     }
     let (title, a, b): (Str, Str, Str) = (title.to_string().into(), e.explain().into(), format!("{}{}", e.message, e.code.as_deref().map(|c| format!(" [{c}]")).unwrap_or_default()).into());
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let copy = format!("{a}\n{b}");
         d.title(title.clone()).w(px(560.)).child(
             v_flex()
@@ -97,13 +97,27 @@ pub fn copy_text(s: String, cx: &mut App) {
     cx.write_to_clipboard(gpui::ClipboardItem::new_string(s));
 }
 
+/// Boîte de dialogue. Le composant la ferme sur Entrée sans rien faire : une saisie serait perdue.
+/// Ici, Entrée n'agit que si le contenu le demande avec `on_ok`.
+pub fn dialog(window: &mut Window, cx: &mut App, build: impl Fn(gpui_component::dialog::Dialog, &mut Window, &mut App) -> gpui_component::dialog::Dialog + 'static) {
+    window.open_dialog(cx, move |d, w, cx| build(d.on_ok(|_, _, _| false), w, cx));
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn confirm(title: &str, text: String, ok: &str, danger: bool, window: &mut Window, cx: &mut App, yes: impl Fn(&mut Window, &mut App) + 'static, no: impl Fn(&mut Window, &mut App) + 'static) {
     let (title, text, ok): (Str, Str, Str) = (title.to_string().into(), text.into(), ok.to_string().into());
     let (yes, no) = (std::rc::Rc::new(yes), std::rc::Rc::new(no));
-    window.open_dialog(cx, move |d, _, _| {
-        let (yes, no, no2) = (yes.clone(), no.clone(), no.clone());
-        d.title(title.clone()).w(px(520.)).overlay_closable(false).on_cancel(move |_, w, cx| {
+    dialog(window, cx, move |d, _, _| {
+        let (yes, yes2, no, no2) = (yes.clone(), yes.clone(), no.clone(), no.clone());
+        d.title(title.clone()).w(px(520.)).overlay_closable(false).on_ok(move |_, w, cx| {
+            // Une action dangereuse demande un clic.
+            if !danger {
+                w.close_dialog(cx);
+                yes2(w, cx);
+            }
+            false
+        })
+        .on_cancel(move |_, w, cx| {
             no2(w, cx);
             true
         })
@@ -134,27 +148,34 @@ pub fn confirm_typed(title: &str, text: String, word: String, window: &mut Windo
     let (title, text): (Str, Str) = (title.to_string().into(), text.into());
     let yes = std::rc::Rc::new(yes);
     let once = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |d, window, cx| {
+    dialog(window, cx, move |d, window, cx| {
         if once.replace(false) {
             input.update(cx, |i, cx| i.focus(window, cx));
         }
-        let yes = yes.clone();
-        let (i, w) = (input.clone(), word.clone());
+        let go = {
+            let (yes, i, w) = (yes.clone(), input.clone(), word.clone());
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                if i.read(cx).value().trim() == w {
+                    window.close_dialog(cx);
+                    yes(window, cx);
+                } else {
+                    warn(tr("Le nom tapé ne correspond pas", "The name does not match"), window, cx);
+                }
+            })
+        };
+        let go2 = go.clone();
         let hint = if english() { format!("Type {word} to confirm") } else { format!("Tapez {word} pour confirmer") };
-        d.title(title.clone()).w(px(520.)).overlay_closable(false).child(
+        d.title(title.clone()).w(px(520.)).overlay_closable(false).on_ok(move |_, w, cx| {
+            go2(w, cx);
+            false
+        })
+        .child(
             v_flex().gap_3().child(div().whitespace_normal().child(text.clone())).child(div().text_sm().child(hint)).child(Input::new(&input)).child(
                 h_flex()
                     .justify_end()
                     .gap_2()
                     .child(Button::new("no").small().label(tr("Annuler", "Cancel")).on_click(|_, w, cx| w.close_dialog(cx)))
-                    .child(Button::new("yes").small().danger().label(tr("Exécuter", "Run")).on_click(move |_, window, cx| {
-                        if i.read(cx).value().trim() == w {
-                            window.close_dialog(cx);
-                            yes(window, cx);
-                        } else {
-                            warn(tr("Le nom tapé ne correspond pas", "The name does not match"), window, cx);
-                        }
-                    })),
+                    .child(Button::new("yes").small().danger().label(tr("Exécuter", "Run")).on_click(move |_, w, cx| go(w, cx))),
             ),
         )
     });
@@ -183,7 +204,7 @@ pub fn ask_text(title: &str, label: &str, value: String, window: &mut Window, cx
     })
     .detach();
     let once = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |d, window, cx| {
+    dialog(window, cx, move |d, window, cx| {
         if once.replace(false) {
             input.update(cx, |i, cx| i.focus(window, cx));
         }

@@ -931,7 +931,7 @@ pub fn view_cell(grid: &Entity<Grid>, row: usize, col: usize, window: &mut Windo
     let grid = can.then(|| grid.clone());
     let view = cx.new(|cx| Viewer::new(c.clone(), cell, row, col, grid, window, cx));
     let title: Str = format!("{} · {}", c.name, c.type_name).into();
-    window.open_dialog(cx, move |d, window, _| d.title(title.clone()).w((window.viewport_size().width * 0.8).min(px(1000.))).child(view.clone()));
+    dialog(window, cx, move |d, window, _| d.title(title.clone()).w((window.viewport_size().width * 0.8).min(px(1000.))).child(view.clone()));
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]

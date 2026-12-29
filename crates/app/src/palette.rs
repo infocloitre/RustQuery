@@ -111,7 +111,7 @@ pub fn list(title: &str, hint: &str, all: Vec<Entry>, window: &mut Window, cx: &
     let l = cx.new(|cx| List::new(all, hint, window, cx));
     let title: Str = title.to_string().into();
     let once = std::cell::Cell::new(true);
-    window.open_dialog(cx, move |d, window, cx| {
+    dialog(window, cx, move |d, window, cx| {
         if once.replace(false) {
             let i = l.read(cx).input.clone();
             i.update(cx, |i, cx| i.focus(window, cx));

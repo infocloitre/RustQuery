@@ -246,7 +246,7 @@ impl Render for Snippets {
 // ------------------------------------------------ connexions (CNX-07, CNX-08)
 
 pub fn connections_file(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |d, _, cx| {
+    dialog(window, cx, |d, _, cx| {
         d.title(tr("Connexions", "Connections")).w(px(520.)).child(
             v_flex()
                 .gap_3()
@@ -284,7 +284,7 @@ pub fn connections_file(window: &mut Window, cx: &mut App) {
 pub fn project(window: &mut Window, cx: &mut App) {
     let dir = core(cx).store.get::<String>("project").unwrap_or_default();
     let input = text(dir, tr("Dossier du projet", "Project folder"), window, cx);
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let (a, b) = (input.clone(), input.clone());
         let go = |save: bool, i: Entity<InputState>| {
             move |_: &ClickEvent, w: &mut Window, cx: &mut App| {

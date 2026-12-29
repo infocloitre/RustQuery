@@ -382,7 +382,7 @@ impl DataPage {
         let t = TableRef::new(&self.t.db, &f.ref_schema, &f.ref_table);
         let v = cx.new(|cx| Picker::new(s, t, f.ref_columns[k].clone(), g, row, col, window, cx));
         let title: Str = format!("{} → {}", name, f.ref_table).into();
-        window.open_dialog(cx, move |d, _, _| d.title(title.clone()).w(px(560.)).child(v.clone()));
+        dialog(window, cx, move |d, _, _| d.title(title.clone()).w(px(560.)).child(v.clone()));
     }
 
     /// Profil d'une colonne (DON-11).
@@ -392,7 +392,7 @@ impl DataPage {
         let (t, title) = (self.t.clone(), Str::from(format!("{} · {}", c.name, c.type_name)));
         let state: Entity<Option<Result<rustquery_core::profile::Profile>>> = cx.new(|_| None);
         let st = state.clone();
-        window.open_dialog(cx, move |d, _, cx| {
+        dialog(window, cx, move |d, _, cx| {
             let body = match st.read(cx) {
                 None => h_flex().p_4().gap_2().child(Spinner::new()).child(tr("Calcul…", "Computing…")).into_any_element(),
                 Some(Err(e)) => banner(e.full(), true, cx).into_any_element(),

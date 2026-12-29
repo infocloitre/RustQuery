@@ -184,7 +184,7 @@ pub fn job<F: Future<Output = Result<String>> + Send + 'static>(title: &str, win
     let j = cx.new(|_| Job { p, cancel: cancel.clone(), result: None, started: std::time::Instant::now(), took: 0 });
     let title: Str = title.to_string().into();
     let (j2, t2) = (j.clone(), title.clone());
-    window.open_dialog(cx, move |d, _, _| d.title(t2.clone()).w(px(620.)).overlay_closable(false).child(j2.clone()));
+    dialog(window, cx, move |d, _, _| d.title(t2.clone()).w(px(620.)).overlay_closable(false).child(j2.clone()));
     let h = runtime().spawn(async move {
         tokio::pin!(fut);
         tokio::select! {
@@ -236,7 +236,7 @@ pub fn preview_sql(title: &str, e: Engine, sql: String, ok: &str, window: &mut W
     let code = cx.new(|cx| Code::new(e, "", &sql, window, cx).locked());
     let (title, ok): (Str, Str) = (title.to_string().into(), ok.to_string().into());
     let yes = std::rc::Rc::new(yes);
-    window.open_dialog(cx, move |d, w, cx| {
+    dialog(window, cx, move |d, w, cx| {
         let (yes, sql) = (yes.clone(), sql.clone());
         d.title(title.clone()).w((w.viewport_size().width * 0.8).min(px(900.))).overlay_closable(false).child(v_flex().gap_3().child(div().h(px(360.)).border_1().border_color(cx.theme().border).child(code.clone())).child(
             h_flex()
@@ -359,7 +359,7 @@ pub fn pick_snippet(e: Engine, code: WeakEntity<Code>, window: &mut Window, cx: 
     if v.is_empty() {
         return local::snippets(window, cx);
     }
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let code = code.clone();
         d.title(tr("Insérer un extrait", "Insert snippet")).w(px(560.)).child(div().id("sn").max_h(px(420.)).overflow_y_scroll().children(v.iter().enumerate().map(|(i, s)| {
             let (code, body) = (code.clone(), s.body.clone());

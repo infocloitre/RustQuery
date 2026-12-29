@@ -267,7 +267,7 @@ pub fn run_file(conn: &str, db: &str, window: &mut Window, cx: &mut App) {
     pl.update(cx, |p, _| p.with_schema = false);
     let path = text("", tr("Fichier .sql ou .js", ".sql or .js file"), window, cx);
     let opts = cx.new(|_| script::Options::default());
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let (p2, pl2, o2, a, b) = (path.clone(), pl.clone(), opts.clone(), opts.clone(), opts.clone());
         let o = opts.read(cx).clone();
         d.title(tr("Exécuter un fichier", "Run a file")).w(px(640.)).child(

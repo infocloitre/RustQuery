@@ -94,7 +94,7 @@ impl Diagram {
         let m = self.m.clone();
         let pl = place(&self.conn, &self.db, &m.schema, window, cx);
         window.defer(cx, move |w, cx| {
-            let _ = w.open_dialog(cx, move |d, _, cx| {
+            dialog(w, cx, move |d, _, cx| {
                 let (pl2, m) = (pl.clone(), m.clone());
                 d.title(tr("Mettre une base à jour depuis le modèle", "Update a database from the model")).w(px(620.)).child(v_flex().gap_3().child(field(tr("Base à aligner", "Database to align"), pl.clone())).child(note(tr("Les tables absentes du modèle ne sont pas touchées.", "Tables missing from the model are left alone."), cx)).child(h_flex().justify_end().child(Button::new("go").small().primary().label(tr("Préparer le script", "Prepare script")).on_click(move |_, w, cx| {
                     let p = pl2.read(cx);
@@ -305,7 +305,7 @@ impl Render for Diagram {
 // ------------------------------------------------ liste des modèles
 
 pub fn list(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |d, _, cx| {
+    dialog(window, cx, |d, _, cx| {
         let models = core(cx).store.models().unwrap_or_default();
         d.title(tr("Modèles et diagrammes", "Models and diagrams")).w(px(600.)).child(
             v_flex()
@@ -317,7 +317,7 @@ pub fn list(window: &mut Window, cx: &mut App) {
                             w.close_dialog(cx);
                             let Some((c, d, s)) = ws(cx).read(cx).target(cx).or_else(|| core(cx).conns.first().map(|c| (c.id.clone(), String::new(), String::new()))) else { return };
                             let pl = place(&c, &d, &s, w, cx);
-                            w.open_dialog(cx, move |d, _, _| {
+                            dialog(w, cx, move |d, _, _| {
                                 let pl2 = pl.clone();
                                 d.title(tr("Modèle depuis une base", "Model from a database")).w(px(560.)).child(v_flex().gap_3().child(pl.clone()).child(h_flex().justify_end().child(Button::new("go").small().primary().label(tr("Créer le modèle", "Create model")).on_click(move |_, w, cx| {
                                     let p = pl2.read(cx);
@@ -377,7 +377,7 @@ pub fn list(window: &mut Window, cx: &mut App) {
 
 pub fn dictionary(conn: &str, db: &str, schema: &str, window: &mut Window, cx: &mut App) {
     let pl: Entity<Place> = place(conn, db, schema, window, cx);
-    window.open_dialog(cx, move |d, _, cx| {
+    dialog(window, cx, move |d, _, cx| {
         let pl2 = pl.clone();
         d.title(tr("Dictionnaire de données", "Data dictionary")).w(px(600.)).child(
             v_flex().gap_3().child(field(tr("Base", "Database"), pl.clone())).child(note(tr("Tables, colonnes, clés, index et commentaires dans un document.", "Tables, columns, keys, indexes and comments in one document."), cx)).child(h_flex().justify_end().gap_2().children(["html", "pdf"].map(|x| {
