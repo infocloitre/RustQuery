@@ -1,0 +1,30 @@
+# Les quatre moteurs des tests d'intégration.
+#   docker compose -f tests/docker/compose.yml up -d --wait
+#   tests/docker/tls-ssh.sh     (certificats et serveur SSH, facultatif)
+#   cargo test -p rustquery-core
+services:
+  postgres:
+    build: postgres
+    container_name: rq-pg
+    command: postgres -c shared_preload_libraries=plugin_debugger
+    environment: { POSTGRES_PASSWORD: "Rustquery1!" }
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck: { test: pg_isready -U postgres -h 127.0.0.1, interval: 2s, retries: 60 }
+  mysql:
+    image: mysql:8.4
+    container_name: rq-my
+    environment: { MYSQL_ROOT_PASSWORD: "Rustquery1!" }
+    ports: ["127.0.0.1:53306:3306"]
+    healthcheck: { test: 'mysql -h 127.0.0.1 -uroot -pRustquery1! -e "SELECT 1"', interval: 2s, retries: 60 }
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: rq-ms
+    environment: { ACCEPT_EULA: "Y", MSSQL_SA_PASSWORD: "Rustquery1!" }
+    ports: ["127.0.0.1:51433:1433"]
+    healthcheck: { test: '/opt/mssql-tools18/bin/sqlcmd -C -U sa -P "Rustquery1!" -Q "SELECT 1"', interval: 2s, retries: 60 }
+  mongo:
+    image: mongo:7
+    container_name: rq-mongo
+    environment: { MONGO_INITDB_ROOT_USERNAME: root, MONGO_INITDB_ROOT_PASSWORD: "Rustquery1!" }
+    ports: ["127.0.0.1:57017:27017"]
+    healthcheck: { test: 'mongosh -u root -p "Rustquery1!" --quiet --eval 1', interval: 2s, retries: 60 }

@@ -124,10 +124,23 @@ impl PgConn {
             }
             None => self.c.fetch_many(sqlx::raw_sql(AssertSqlSafe(sql))),
         };
+        // Une requête lente montre ses NOTICE et ses premières lignes sans attendre la fin.
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(150));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             let next = with_messages(messages.clone(), stream.try_next());
             let item = tokio::select! {
+                biased;
                 r = next => r,
+                _ = tick.tick() => {
+                    for m in messages.lock().unwrap().drain(..) {
+                        sink(Event::Message(m))?;
+                    }
+                    if !batch.is_empty() && !killed {
+                        sink(Event::Rows(std::mem::take(&mut batch)))?;
+                    }
+                    continue;
+                }
                 _ = cancel.cancelled(), if !killed => {
                     killed = true;
                     tokio::spawn(kill(self.ctl.clone(), self.opts.clone(), self.pid));

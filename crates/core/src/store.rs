@@ -73,6 +73,7 @@ CREATE TABLE IF NOT EXISTS favorites(conn_id TEXT, db TEXT, object TEXT, grp TEX
 CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY, json TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY, task_id TEXT, at TEXT, ms INTEGER, ok INTEGER, log TEXT);
 CREATE TABLE IF NOT EXISTS models(id TEXT PRIMARY KEY, name TEXT, json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS claims(task_id TEXT, slot TEXT, PRIMARY KEY(task_id, slot));
 CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT);
 ";
 
@@ -234,6 +235,12 @@ impl Store {
         db.execute("DELETE FROM tasks WHERE id = ?", [id])?;
         db.execute("DELETE FROM runs WHERE task_id = ?", [id])?;
         Ok(())
+    }
+    /// Réserve un passage : une seule fenêtre ou un seul service l'exécute.
+    pub fn claim(&self, task: &str, slot: &str) -> Result<bool> {
+        let db = self.db.lock().unwrap();
+        db.execute("DELETE FROM claims WHERE task_id = ? AND slot < datetime('now', '-3 days')", [task])?;
+        Ok(db.execute("INSERT OR IGNORE INTO claims VALUES (?, ?)", [task, slot])? == 1)
     }
     pub fn add_run(&self, r: &Run) -> Result<()> {
         self.db.lock().unwrap().execute("INSERT INTO runs(task_id, at, ms, ok, log) VALUES (?,?,?,?,?)", params![r.task_id, r.at, r.ms, r.ok, r.log])?;

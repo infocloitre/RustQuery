@@ -14,6 +14,7 @@ pub mod design;
 pub mod dialect;
 pub mod dictionary;
 pub mod driver;
+pub mod entra;
 pub mod error;
 pub mod export;
 pub mod grid;

@@ -24,7 +24,7 @@ tiberius = { package = "tiberius-ng", version = "0.14", default-features = false
 mongodb = { version = "3.11", default-features = false, features = ["rustls-tls", "dns-resolver", "compat-3-3-0", "bson-3", "socks5-proxy"] }
 bson = { version = "3", features = ["serde_json-1", "serde", "chrono-0_4"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-russh = { version = "0.67", default-features = false, features = ["ring", "rsa"] }
+russh = { version = "0.67", default-features = false, features = ["ring", "rsa", "key-encryption"] }
 keyring = "4"
 rusqlite = { version = "0.39", features = ["bundled"] }
 sqlparser = { version = "0.64", features = ["visitor"] }
@@ -49,6 +49,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 usvg = "0.45"
 resvg = "0.45"
 svg2pdf = "0.13"
+pdf-writer = "0.12"
 rand = "0.9"
 sha2 = "0.11"
 encoding_rs = "0.8"
