@@ -48,10 +48,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - name: Tests sans serveur
-        run: cargo test --locked -p rustquery-core --lib
       - name: Compiler
         run: cargo build --locked --release -p rustquery -p rustquery-cli
+      - name: Tests sans serveur
+        run: cargo test --locked --release -p rustquery-core --lib
       - name: PostgreSQL de mesure
         shell: pwsh
         run: |
