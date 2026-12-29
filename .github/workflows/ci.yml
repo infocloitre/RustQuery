@@ -47,7 +47,10 @@ jobs:
           export KRB5_CONFIG="$PWD/tests/docker/auth/krb5.conf" KRB5CCNAME="FILE:$RUNNER_TEMP/ticket" RQ_AUTH=1
           # Compte jetable, défini dans tests/docker/auth.
           echo 'Annuaire1!' | kinit alice
-          cargo test --locked -p rustquery-core --features kerberos --test auth -- --test-threads 1 --nocapture
+          cargo test --locked -p rustquery-core --features kerberos --test auth -- --test-threads 1 --nocapture || {
+            docker logs rq-auth-mongo 2>&1 | grep -iE 'sasl|gssapi|kerberos|"ACCESS"' | tail -30
+            exit 1
+          }
           docker compose -f tests/docker/auth/compose.yml down -v
       - name: IA locale avec un vrai Ollama (AST-11)
         run: |
