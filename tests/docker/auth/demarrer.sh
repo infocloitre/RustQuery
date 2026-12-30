@@ -19,6 +19,7 @@ chmod 644 /cles/*
 krb5kdc
 slapadd -f /etc/ldap/slapd.conf -l /etc/ldap/annuaire.ldif
 slapd -f /etc/ldap/slapd.conf -h ldap:///
+install -d -o postgres /var/run/postgresql
 D=/var/lib/postgresql/essai
 rm -rf $D && install -d -o postgres -m 700 $D
 B=$(pg_config --bindir 2>/dev/null || ls -d /usr/lib/postgresql/*/bin)

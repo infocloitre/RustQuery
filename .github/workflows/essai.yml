@@ -25,6 +25,19 @@ jobs:
           rm -rf /etc/ldap/slapd.d /var/lib/ldap/*
           for f in slapd.conf annuaire.ldif; do tr -d '\r' < tests/docker/auth/$f > /etc/ldap/$f; done
           tr -d '\r' < tests/docker/auth/demarrer.sh > /demarrer.sh
+          tr -d '\r' < tests/docker/auth/mongo.js > /mongo.js
+          # Percona : Kerberos n'y est pas réservé à l'édition payante.
+          apt-get install -y curl gnupg lsb-release libsasl2-modules-gssapi-mit >/dev/null
+          curl -fsSLo /tmp/p.deb https://repo.percona.com/apt/percona-release_latest.generic_all.deb
+          apt-get install -y /tmp/p.deb >/dev/null
+          percona-release enable psmdb-70 release
+          apt-get update >/dev/null
+          DEBIAN_FRONTEND=noninteractive apt-get install -y percona-server-mongodb-server percona-mongodb-mongosh | tail -5
+          cat > /mongo.sh <<'S'
+          mkdir -p /mongo
+          export KRB5_KTNAME=/cles/mongodb.keytab
+          exec mongod --dbpath /mongo --port 57018 --bind_ip_all --auth --tlsMode preferTLS --tlsCertificateKeyFile /cles/mongo.pem --tlsCAFile /cles/ca.crt --tlsAllowConnectionsWithoutCertificates --setParameter authenticationMechanisms=GSSAPI,SCRAM-SHA-256 --setParameter saslHostName=serveur.rq.test
+          S
       - uses: Swatinem/rust-cache@v2
         with: { cache-on-failure: true }
       - name: Compiler l'essai
@@ -39,6 +52,9 @@ jobs:
           Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','env','KDC_UDP=88','KDC_TCP=88','HOTE=serveur.rq.test','PG_PORT=55433','bash','/demarrer.sh' -RedirectStandardOutput "$env:RUNNER_TEMP\wsl.txt" -RedirectStandardError "$env:RUNNER_TEMP\wsl2.txt" -WindowStyle Hidden
           foreach ($i in 1..60) { Start-Sleep 2; if ((Test-NetConnection 127.0.0.1 -Port 55433 -WarningAction SilentlyContinue).TcpTestSucceeded) { break } }
           Get-Content "$env:RUNNER_TEMP\wsl*.txt" | Select-Object -Last 30
+          Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','bash','/mongo.sh' -RedirectStandardOutput "$env:RUNNER_TEMP\mongo.txt" -RedirectStandardError "$env:RUNNER_TEMP\mongo2.txt" -WindowStyle Hidden
+          foreach ($i in 1..30) { Start-Sleep 2; wsl -d Ubuntu-24.04 -u root -- mongosh --quiet --port 57018 /mongo.js; if ($LASTEXITCODE -eq 0) { break } }
+          "mongo : $LASTEXITCODE"
           Test-NetConnection 127.0.0.1 -Port 88 | Format-List TcpTestSucceeded
           ksetup /addkdc RQ.TEST serveur.rq.test
           ksetup /setrealmflags RQ.TEST tcpsupported
@@ -47,11 +63,12 @@ jobs:
           & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' 'C:\Windows\System32\klist.exe get postgres/serveur.rq.test'
           "code $LASTEXITCODE"
           $env:RQ_AUTH = '1'
-          $env:RQ_KRB = 'postgres://alice@serveur.rq.test:55433/postgres'
+          $env:RQ_KRB = 'postgres://alice@serveur.rq.test:55433/postgres mongodb://alice%40RQ.TEST@serveur.rq.test:57018/test'
           & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' "`"$env:RQ_EXE`" kerberos --nocapture"
           $a = $LASTEXITCODE
           $env:RQ_SANS_TICKET = '1'
           & $env:RQ_EXE kerberos --nocapture
           "avec ticket : $a ; sans ticket : $LASTEXITCODE"
           Get-Content "$env:RUNNER_TEMP\wsl*.txt" | Select-Object -Last 20
+          Get-Content "$env:RUNNER_TEMP\mongo*.txt" | Select-Object -Last 12
           exit [Math]::Max($a, $LASTEXITCODE)
