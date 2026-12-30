@@ -51,6 +51,11 @@ pub fn poll<T: 'static>(window: &Window, cx: &mut Context<T>, ms: u64, f: impl F
     poll_or(window, cx, ms, std::future::pending, f)
 }
 
+/// Date gardée par le stockage (heure locale, `2026-01-31 08:05:00`), écrite pour être lue.
+pub fn when(s: &str) -> String {
+    chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").map(|d| d.format(tr("%d/%m/%Y %H:%M:%S", "%Y-%m-%d %H:%M:%S")).to_string()).unwrap_or(s.into())
+}
+
 /// Comme `poll`, mais sans attendre l'échéance quand `wake` se termine.
 pub fn poll_or<T: 'static, W: Future<Output = ()> + 'static>(window: &Window, cx: &mut Context<T>, ms: u64, wake: impl Fn() -> W + 'static, mut f: impl FnMut(&mut T, &mut Window, &mut Context<T>) -> bool + 'static) {
     cx.spawn_in(window, async move |this, cx| loop {

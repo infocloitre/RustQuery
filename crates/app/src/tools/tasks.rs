@@ -69,7 +69,7 @@ fn kind(a: &Action) -> &'static str {
     }
 }
 fn when(s: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(s).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%Y %H:%M:%S").to_string()).unwrap_or(s.into())
+    crate::prelude::when(s)
 }
 
 impl Render for Tasks {
