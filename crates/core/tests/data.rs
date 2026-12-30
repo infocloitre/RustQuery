@@ -323,9 +323,9 @@ async fn completion_de_la_base() {
         }
         let mut unknown = vec![];
         for f in functions::builtin(e).iter().filter(|f| f.signature.contains('(')) {
-            if let Err(x) = s.rows(&db, format!("SELECT {}()", f.name)).await {
+            if let Err(x) = s.rows(&db, format!("SELECT {}{}()", if functions::is_table(e, f.name) { "* FROM " } else { "" }, f.name)).await {
                 let m = x.message.to_lowercase();
-                if (m.contains("function") && m.contains("does not exist")) || m.contains("not a recognized") {
+                if (m.contains("function") && m.contains("does not exist")) || m.contains("not a recognized") || m.contains("invalid object name") {
                     unknown.push(f.name);
                 }
             }

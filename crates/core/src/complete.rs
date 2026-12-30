@@ -548,7 +548,8 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
         }
     }
     if columns || !prefix.is_empty() {
-        for f in functions::builtin(e) {
+        // Hors PostgreSQL, une fonction qui rend des lignes n'est admise qu'après FROM.
+        for f in functions::builtin(e).iter().filter(|f| e == Engine::Postgres || !functions::is_table(e, f.name)) {
             add(if f.common { 3 } else { 5 }, f.name, f.insert(), SugKind::Function, f.signature.into());
         }
     }
@@ -1083,11 +1084,12 @@ pub(crate) mod tests {
         for (e, own, other) in [(Engine::Postgres, "date_trunc", "date_format"), (Engine::MySql, "date_format", "datefromparts"), (Engine::SqlServer, "datefromparts", "date_trunc")] {
             let v = f(e, "SELECT dat");
             assert!(has(&v, own) && !has(&v, other), "{e:?}");
-            assert_eq!(f(e, "SELECT ").iter().filter(|s| s.kind == SugKind::Function).count(), functions::builtin(e).len());
+            assert_eq!(f(e, "SELECT ").iter().filter(|s| s.kind == SugKind::Function).count(), functions::builtin(e).iter().filter(|x| e == Engine::Postgres || !functions::is_table(e, x.name)).count());
             assert!(has(&f(e, &format!("SELECT * FROM clients WHERE {}", &own[..6])), own));
         }
         assert!(has(&f(Engine::Postgres, "SELECT * FROM gen"), "generate_series"));
         assert!(!has(&f(Engine::Postgres, "SELECT * FROM low"), "lower"));
+        assert!(has(&f(Engine::SqlServer, "SELECT * FROM openj"), "openjson") && !has(&f(Engine::SqlServer, "SELECT openj"), "openjson"));
         assert!(f(Engine::Postgres, "SELECT dat").iter().find(|s| s.label == "date_trunc").unwrap().detail.starts_with("date_trunc("));
         assert!(hover(&cat(Engine::MySql), "SELECT lpad(nom, 3, ' ') FROM clients", 9).unwrap().text.contains("padstr"));
     }
