@@ -110,6 +110,33 @@ pub fn with_session(id: &str, window: &mut Window, cx: &mut App, then: impl FnOn
     }
 }
 
+/// Comme `with_session`, sans jamais rien demander ni afficher : pour une aide facultative.
+pub fn try_session<T: 'static>(id: &str, window: &mut Window, cx: &mut Context<T>, then: impl FnOnce(&mut T, Arc<Session>, &mut Window, &mut Context<T>) + 'static) {
+    let Some(c) = core(cx).conn(id).cloned() else { return };
+    let (vault, id) = (core(cx).vault.clone(), id.to_string());
+    let cfg = c.clone();
+    bg(
+        window,
+        cx,
+        async move {
+            let s = entra::secrets(&vault, &c).await?;
+            if c.auth == Auth::Password && s.password.is_empty() && !c.user.is_empty() {
+                return Ok(None);
+            }
+            Session::open(c, s).await.map(Some)
+        },
+        move |t, r: Result<Option<Arc<Session>>>, window, cx| {
+            let Ok(Some(s)) = r else { return };
+            // Une session ouverte entre-temps garde sa place ; une connexion modifiée entre-temps annule celle-ci.
+            if core(cx).conn(&id) != Some(&cfg) {
+                return;
+            }
+            let s = cx.update_global::<Core, _>(|c, _| c.sessions.entry(id).or_insert(s).clone());
+            then(t, s, window, cx);
+        },
+    );
+}
+
 fn give_up(id: &str, cx: &mut App) {
     cx.update_global::<Core, _>(|c, _| drop(c.opening.remove(id)));
 }

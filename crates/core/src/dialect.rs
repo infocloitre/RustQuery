@@ -179,15 +179,6 @@ impl Engine {
             Engine::SqlServer => &["SELECT", "TOP", "FROM", "WHERE", "JOIN", "INNER JOIN", "LEFT JOIN", "RIGHT JOIN", "FULL JOIN", "CROSS JOIN", "CROSS APPLY", "OUTER APPLY", "ON", "GROUP BY", "ORDER BY", "HAVING", "OFFSET", "FETCH NEXT", "ROWS ONLY", "DISTINCT", "AS", "AND", "OR", "NOT", "NULL", "IS NULL", "IS NOT NULL", "IN", "EXISTS", "BETWEEN", "LIKE", "CASE", "WHEN", "THEN", "ELSE", "END", "UNION", "UNION ALL", "INTERSECT", "EXCEPT", "WITH", "INSERT INTO", "VALUES", "UPDATE", "SET", "DELETE FROM", "OUTPUT", "MERGE INTO", "CREATE TABLE", "ALTER TABLE", "DROP TABLE", "CREATE INDEX", "CREATE VIEW", "CREATE PROCEDURE", "CREATE FUNCTION", "CREATE OR ALTER", "TRUNCATE TABLE", "BEGIN TRANSACTION", "COMMIT", "ROLLBACK", "DECLARE", "EXEC", "PRINT", "GO", "USE", "TRY", "CATCH", "THROW", "ASC", "DESC", "OVER", "PARTITION BY", "CAST", "CONVERT", "PRIMARY KEY", "FOREIGN KEY", "REFERENCES", "DEFAULT", "IDENTITY", "UNIQUE", "NOLOCK"],
         }
     }
-
-    pub fn functions(self) -> &'static [&'static str] {
-        match self {
-            Engine::Postgres => &["count", "sum", "avg", "min", "max", "coalesce", "nullif", "now", "current_date", "date_trunc", "date_part", "extract", "age", "to_char", "to_date", "to_timestamp", "to_number", "lower", "upper", "initcap", "length", "substring", "trim", "ltrim", "rtrim", "replace", "split_part", "concat", "concat_ws", "position", "left", "right", "lpad", "rpad", "regexp_replace", "regexp_matches", "round", "ceil", "floor", "abs", "mod", "power", "random", "greatest", "least", "string_agg", "array_agg", "json_agg", "jsonb_agg", "json_build_object", "jsonb_build_object", "jsonb_set", "unnest", "generate_series", "row_number", "rank", "dense_rank", "lag", "lead", "first_value", "last_value", "ntile", "gen_random_uuid", "md5"],
-            Engine::MySql => &["count", "sum", "avg", "min", "max", "coalesce", "ifnull", "nullif", "if", "now", "curdate", "curtime", "date_format", "str_to_date", "date_add", "date_sub", "datediff", "timestampdiff", "year", "month", "day", "hour", "lower", "upper", "length", "char_length", "substring", "trim", "replace", "concat", "concat_ws", "group_concat", "locate", "left", "right", "lpad", "rpad", "round", "ceil", "floor", "abs", "mod", "power", "rand", "greatest", "least", "json_extract", "json_object", "json_arrayagg", "json_unquote", "row_number", "rank", "dense_rank", "lag", "lead", "uuid", "md5", "last_insert_id"],
-            Engine::SqlServer => &["count", "sum", "avg", "min", "max", "coalesce", "isnull", "nullif", "iif", "getdate", "sysdatetime", "dateadd", "datediff", "datepart", "datename", "year", "month", "day", "eomonth", "format", "convert", "cast", "try_cast", "try_convert", "lower", "upper", "len", "substring", "trim", "ltrim", "rtrim", "replace", "concat", "concat_ws", "string_agg", "string_split", "charindex", "left", "right", "round", "ceiling", "floor", "abs", "power", "rand", "newid", "row_number", "rank", "dense_rank", "lag", "lead", "json_value", "json_query", "openjson", "object_id", "scope_identity"],
-            Engine::Mongo => &[],
-        }
-    }
 }
 
 #[cfg(test)]

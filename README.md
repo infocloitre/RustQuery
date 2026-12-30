@@ -7,7 +7,7 @@ Moteurs : PostgreSQL 13+, MySQL 8.0+, SQL Server 2019+, MongoDB 4.4+.
 ## Ce qu'il fait
 
 - **Connexions** : TLS, tunnel SSH, compte Windows, Kerberos, LDAP, Microsoft Entra ID (jamais essayé avec un vrai compte), groupes, environnements ; lecture seule par défaut en production.
-- **Requêtes** : complétion avec jointures, erreurs pendant la frappe, paramètres `:nom`, plan d'exécution en arbre, historique, console.
+- **Requêtes** : complétion (tables, champs et jointures de toute la base, fonctions SQL ou opérateurs MongoDB du moteur, `Ctrl+Espace` à la demande), erreurs pendant la frappe, paramètres `:nom`, plan d'exécution en arbre, historique, console.
 - **Assistant** : construire une requête, un `find` ou un pipeline MongoDB sans écrire de code.
 - **Données** : grille modifiable, avec le SQL affiché avant chaque écriture ; filtres de colonne et condition libre liés, à enregistrer comme requête ; passage d'une clé aux lignes liées ; documents en grille, arbre ou JSON.
 - **Structure** : tables, vues, procédures, utilisateurs, diagrammes, dictionnaire de données, modèles.

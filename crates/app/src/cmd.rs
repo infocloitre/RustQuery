@@ -148,6 +148,8 @@ pub fn bind(cx: &mut App) {
             }
         }
     }
+    // Propositions à la demande dans l'éditeur.
+    v.push(KeyBinding::new("ctrl-space", gpui_component::input::ShowCompletions, Some("Input && mode == editor")));
     cx.bind_keys(v);
 }
 

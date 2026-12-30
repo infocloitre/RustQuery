@@ -14,7 +14,7 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | ARB-01 à 04 | 1, 2 | `app/tree.rs`, `app/palette.rs`, `core/search.rs` | unitaires de `search` |
 | ARB-05 | 3 | `core/search.rs`, `app/tools/search.rs` | `data::recherche_profil_suivi` |
 | ONG-01 à 04 | 1, 2 | `app/workspace.rs` | à la main |
-| REQ-01 à 03, 13 | 1, 2 | `core/lexer.rs`, `core/complete.rs`, `app/query.rs` | unitaires |
+| REQ-01 à 03, 13 | 1, 2 | `core/lexer.rs`, `core/complete.rs`, `core/functions.rs`, `app/query.rs` | unitaires, `data::completion_de_la_base` |
 | REQ-04, 05, 08 | 1 | `core/session.rs`, `app/query.rs` | `drivers::annulation`, `messages_et_resultats_multiples`, `transactions_et_lecture_seule` |
 | REQ-06, 10 | 1, 2 | `core/store.rs`, `app/tools/local.rs` | unitaires de `store` |
 | REQ-07, 09 | 1, 2 | `core/lexer.rs`, `core/session.rs` | `drivers::parametres_et_erreurs` |

@@ -22,6 +22,7 @@ pub mod entra;
 pub mod error;
 pub mod export;
 pub mod filter;
+pub mod functions;
 pub mod grid;
 pub mod import;
 #[cfg(any(windows, feature = "kerberos"))]

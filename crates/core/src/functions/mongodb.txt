@@ -1,0 +1,282 @@
+[query]
+$eq { champ: { $eq: valeur } }
+$ne { champ: { $ne: valeur } }
+$gt { champ: { $gt: valeur } }
+$gte { champ: { $gte: valeur } }
+$lt { champ: { $lt: valeur } }
+$lte { champ: { $lte: valeur } }
+$in { champ: { $in: [v1, v2] } }
+$nin { champ: { $nin: [v1, v2] } }
+$and { $and: [{ … }, { … }] }
+$or { $or: [{ … }, { … }] }
+$nor { $nor: [{ … }, { … }] }
+$not { champ: { $not: { … } } }
+$exists { champ: { $exists: true } }
+$type { champ: { $type: "string" } }
+$regex { champ: { $regex: "motif", $options: "i" } }
+$options { $regex: "motif", $options: "i" }
+$expr { $expr: { expression } }
+$jsonSchema { $jsonSchema: { … } }
+$mod { champ: { $mod: [diviseur, reste] } }
+$text { $text: { $search: "mots" } }
+$search { $text: { $search: "mots" } }
+$where { $where: "this.a > this.b" }
+$comment { $comment: "texte" }
+$all { champ: { $all: [v1, v2] } }
+$elemMatch { champ: { $elemMatch: { … } } }
+$size { champ: { $size: n } }
+$bitsAllClear { champ: { $bitsAllClear: masque } }
+$bitsAllSet { champ: { $bitsAllSet: masque } }
+$bitsAnyClear { champ: { $bitsAnyClear: masque } }
+$bitsAnySet { champ: { $bitsAnySet: masque } }
+$geoIntersects { champ: { $geoIntersects: { $geometry: { … } } } }
+$geoWithin { champ: { $geoWithin: { $geometry: { … } } } }
+$near { champ: { $near: { $geometry: { … }, $maxDistance: m } } }
+$nearSphere { champ: { $nearSphere: { $geometry: { … } } } }
+$geometry { $geometry: { type: "Point", coordinates: [lon, lat] } }
+$maxDistance { $maxDistance: mètres }
+$minDistance { $minDistance: mètres }
+$box { $geoWithin: { $box: [[x1, y1], [x2, y2]] } }
+$center { $geoWithin: { $center: [[x, y], rayon] } }
+$centerSphere { $geoWithin: { $centerSphere: [[x, y], rayon] } }
+$polygon { $geoWithin: { $polygon: [[x, y], …] } }
+$rand { $rand: { } }
+$sampleRate { $sampleRate: 0.1 }
+$slice { champ: { $slice: n } }
+$meta { score: { $meta: "textScore" } }
+[update]
+$set { $set: { champ: valeur } }
+$unset { $unset: { champ: "" } }
+$inc { $inc: { champ: n } }
+$mul { $mul: { champ: n } }
+$min { $min: { champ: valeur } }
+$max { $max: { champ: valeur } }
+$rename { $rename: { ancien: "nouveau" } }
+$currentDate { $currentDate: { champ: true } }
+$setOnInsert { $setOnInsert: { champ: valeur } }
+$push { $push: { champ: valeur } }
+$pull { $pull: { champ: condition } }
+$pullAll { $pullAll: { champ: [v1, v2] } }
+$pop { $pop: { champ: 1 } }
+$addToSet { $addToSet: { champ: valeur } }
+$each { $push: { champ: { $each: [v1, v2] } } }
+$position { $push: { champ: { $each: [ ], $position: 0 } } }
+$slice { $push: { champ: { $each: [ ], $slice: n } } }
+$sort { $push: { champ: { $each: [ ], $sort: 1 } } }
+$bit { $bit: { champ: { and: n } } }
+[stage]
+$addFields { $addFields: { champ: expression } }
+$bucket { $bucket: { groupBy: expression, boundaries: [ ], default: "autre", output: { } } }
+$bucketAuto { $bucketAuto: { groupBy: expression, buckets: n } }
+$changeStream { $changeStream: { } }
+$changeStreamSplitLargeEvent { $changeStreamSplitLargeEvent: { } }
+$collStats { $collStats: { storageStats: { } } }
+$count { $count: "total" }
+$currentOp { $currentOp: { } }
+$densify { $densify: { field: "champ", range: { step: 1, unit: "day", bounds: "full" } } }
+$documents { $documents: [{ … }] }
+$facet { $facet: { nom: [{ étape }] } }
+$fill { $fill: { sortBy: { }, output: { champ: { method: "linear" } } } }
+$geoNear { $geoNear: { near: { … }, distanceField: "distance" } }
+$graphLookup { $graphLookup: { from: "", startWith: "$champ", connectFromField: "", connectToField: "", as: "" } }
+$group { $group: { _id: "$champ", total: { $sum: 1 } } }
+$indexStats { $indexStats: { } }
+$limit { $limit: n }
+$listLocalSessions { $listLocalSessions: { } }
+$listSampledQueries { $listSampledQueries: { } }
+$listSearchIndexes { $listSearchIndexes: { } }
+$listSessions { $listSessions: { } }
+$lookup { $lookup: { from: "", localField: "", foreignField: "", as: "" } }
+$match { $match: { filtre } }
+$merge { $merge: { into: "collection" } }
+$out { $out: "collection" }
+$planCacheStats { $planCacheStats: { } }
+$project { $project: { champ: 1 } }
+$rankFusion { $rankFusion: { input: { pipelines: { } } } } — 8.0
+$redact { $redact: expression }
+$replaceRoot { $replaceRoot: { newRoot: expression } }
+$replaceWith { $replaceWith: expression }
+$sample { $sample: { size: n } }
+$search { $search: { … } } — Atlas
+$searchMeta { $searchMeta: { … } } — Atlas
+$set { $set: { champ: expression } }
+$setWindowFields { $setWindowFields: { partitionBy: "$champ", sortBy: { }, output: { } } }
+$shardedDataDistribution { $shardedDataDistribution: { } }
+$skip { $skip: n }
+$sort { $sort: { champ: 1 } }
+$sortByCount { $sortByCount: "$champ" }
+$unionWith { $unionWith: { coll: "", pipeline: [ ] } }
+$unset { $unset: "champ" }
+$unwind { $unwind: "$champ" }
+$vectorSearch { $vectorSearch: { … } } — Atlas
+[expression]
+$abs { $abs: nombre }
+$accumulator { $accumulator: { init, accumulate, merge, lang: "js" } }
+$acos { $acos: nombre }
+$acosh { $acosh: nombre }
+$add { $add: [a, b] }
+$addToSet { $addToSet: expression }
+$allElementsTrue { $allElementsTrue: [tableau] }
+$and { $and: [a, b] }
+$anyElementTrue { $anyElementTrue: [tableau] }
+$arrayElemAt { $arrayElemAt: [tableau, indice] }
+$arrayToObject { $arrayToObject: tableau }
+$asin { $asin: nombre }
+$asinh { $asinh: nombre }
+$atan { $atan: nombre }
+$atan2 { $atan2: [y, x] }
+$atanh { $atanh: nombre }
+$avg { $avg: expression }
+$binarySize { $binarySize: valeur }
+$bitAnd { $bitAnd: [a, b] }
+$bitNot { $bitNot: nombre }
+$bitOr { $bitOr: [a, b] }
+$bitXor { $bitXor: [a, b] }
+$bottom { $bottom: { sortBy: { }, output: expression } }
+$bottomN { $bottomN: { n, sortBy: { }, output: expression } }
+$bsonSize { $bsonSize: document }
+$ceil { $ceil: nombre }
+$cmp { $cmp: [a, b] }
+$concat { $concat: [a, b] }
+$concatArrays { $concatArrays: [t1, t2] }
+$cond { $cond: [si, alors, sinon] }
+$convert { $convert: { input, to: "int", onError, onNull } }
+$cos { $cos: nombre }
+$cosh { $cosh: nombre }
+$count { $count: { } }
+$covariancePop { $covariancePop: [a, b] }
+$covarianceSamp { $covarianceSamp: [a, b] }
+$dateAdd { $dateAdd: { startDate, unit: "day", amount: 1 } }
+$dateDiff { $dateDiff: { startDate, endDate, unit: "day" } }
+$dateFromParts { $dateFromParts: { year, month, day } }
+$dateFromString { $dateFromString: { dateString, format } }
+$dateSubtract { $dateSubtract: { startDate, unit: "day", amount: 1 } }
+$dateToParts { $dateToParts: { date } }
+$dateToString { $dateToString: { format: "%Y-%m-%d", date: "$champ" } }
+$dateTrunc { $dateTrunc: { date: "$champ", unit: "month" } }
+$dayOfMonth { $dayOfMonth: date }
+$dayOfWeek { $dayOfWeek: date }
+$dayOfYear { $dayOfYear: date }
+$degreesToRadians { $degreesToRadians: nombre }
+$denseRank { $denseRank: { } }
+$derivative { $derivative: { input, unit: "hour" } }
+$divide { $divide: [a, b] }
+$documentNumber { $documentNumber: { } }
+$eq { $eq: [a, b] }
+$exp { $exp: nombre }
+$expMovingAvg { $expMovingAvg: { input, N: n } }
+$filter { $filter: { input: "$tableau", as: "x", cond: expression } }
+$first { $first: expression }
+$firstN { $firstN: { input, n } }
+$floor { $floor: nombre }
+$function { $function: { body, args, lang: "js" } }
+$getField { $getField: "champ" }
+$gt { $gt: [a, b] }
+$gte { $gte: [a, b] }
+$hour { $hour: date }
+$ifNull { $ifNull: [expression, remplacement] }
+$in { $in: [valeur, tableau] }
+$indexOfArray { $indexOfArray: [tableau, valeur] }
+$indexOfBytes { $indexOfBytes: [texte, partie] }
+$indexOfCP { $indexOfCP: [texte, partie] }
+$integral { $integral: { input, unit: "hour" } }
+$isArray { $isArray: [expression] }
+$isNumber { $isNumber: expression }
+$isoDayOfWeek { $isoDayOfWeek: date }
+$isoWeek { $isoWeek: date }
+$isoWeekYear { $isoWeekYear: date }
+$last { $last: expression }
+$lastN { $lastN: { input, n } }
+$let { $let: { vars: { }, in: expression } }
+$linearFill { $linearFill: expression }
+$literal { $literal: valeur }
+$ln { $ln: nombre }
+$locf { $locf: expression }
+$log { $log: [nombre, base] }
+$log10 { $log10: nombre }
+$lt { $lt: [a, b] }
+$lte { $lte: [a, b] }
+$ltrim { $ltrim: { input, chars } }
+$map { $map: { input: "$tableau", as: "x", in: expression } }
+$max { $max: expression }
+$maxN { $maxN: { input, n } }
+$median { $median: { input, method: "approximate" } }
+$mergeObjects { $mergeObjects: [d1, d2] }
+$meta { $meta: "textScore" }
+$millisecond { $millisecond: date }
+$min { $min: expression }
+$minN { $minN: { input, n } }
+$minute { $minute: date }
+$mod { $mod: [a, b] }
+$month { $month: date }
+$multiply { $multiply: [a, b] }
+$ne { $ne: [a, b] }
+$not { $not: [expression] }
+$objectToArray { $objectToArray: document }
+$or { $or: [a, b] }
+$percentile { $percentile: { input, p: [0.95], method: "approximate" } }
+$pow { $pow: [nombre, exposant] }
+$push { $push: expression }
+$radiansToDegrees { $radiansToDegrees: nombre }
+$rand { $rand: { } }
+$range { $range: [début, fin, pas] }
+$rank { $rank: { } }
+$reduce { $reduce: { input: "$tableau", initialValue: 0, in: expression } }
+$regexFind { $regexFind: { input, regex, options } }
+$regexFindAll { $regexFindAll: { input, regex, options } }
+$regexMatch { $regexMatch: { input, regex, options } }
+$replaceAll { $replaceAll: { input, find, replacement } }
+$replaceOne { $replaceOne: { input, find, replacement } }
+$reverseArray { $reverseArray: tableau }
+$round { $round: [nombre, décimales] }
+$rtrim { $rtrim: { input, chars } }
+$second { $second: date }
+$setDifference { $setDifference: [t1, t2] }
+$setEquals { $setEquals: [t1, t2] }
+$setField { $setField: { field, input, value } }
+$setIntersection { $setIntersection: [t1, t2] }
+$setIsSubset { $setIsSubset: [t1, t2] }
+$setUnion { $setUnion: [t1, t2] }
+$shift { $shift: { output, by: 1, default: null } }
+$sin { $sin: nombre }
+$sinh { $sinh: nombre }
+$size { $size: tableau }
+$slice { $slice: [tableau, n] }
+$sortArray { $sortArray: { input, sortBy: { } } }
+$split { $split: [texte, séparateur] }
+$sqrt { $sqrt: nombre }
+$stdDevPop { $stdDevPop: expression }
+$stdDevSamp { $stdDevSamp: expression }
+$strcasecmp { $strcasecmp: [a, b] }
+$strLenBytes { $strLenBytes: texte }
+$strLenCP { $strLenCP: texte }
+$substrBytes { $substrBytes: [texte, début, longueur] }
+$substrCP { $substrCP: [texte, début, longueur] }
+$subtract { $subtract: [a, b] }
+$sum { $sum: expression }
+$switch { $switch: { branches: [{ case, then }], default } }
+$tan { $tan: nombre }
+$tanh { $tanh: nombre }
+$toBool { $toBool: expression }
+$toDate { $toDate: expression }
+$toDecimal { $toDecimal: expression }
+$toDouble { $toDouble: expression }
+$toHashedIndexKey { $toHashedIndexKey: valeur }
+$toInt { $toInt: expression }
+$toLong { $toLong: expression }
+$toLower { $toLower: texte }
+$toObjectId { $toObjectId: texte }
+$top { $top: { sortBy: { }, output: expression } }
+$topN { $topN: { n, sortBy: { }, output: expression } }
+$toString { $toString: expression }
+$toUpper { $toUpper: texte }
+$toUUID { $toUUID: texte }
+$trim { $trim: { input, chars } }
+$trunc { $trunc: [nombre, décimales] }
+$tsIncrement { $tsIncrement: horodatage }
+$tsSecond { $tsSecond: horodatage }
+$type { $type: expression }
+$unsetField { $unsetField: { field, input } }
+$week { $week: date }
+$year { $year: date }
+$zip { $zip: { inputs: [t1, t2] } }

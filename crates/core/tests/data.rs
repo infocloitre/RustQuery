@@ -291,3 +291,45 @@ async fn utilisateurs() {
         apply(&s, &db, &end).await.unwrap_or_else(|x| panic!("{e:?} {}", x.full()));
     }
 }
+
+/// Complétion sur toute la base, et fonctions proposées vraiment connues du serveur (REQ-02).
+#[tokio::test(flavor = "multi_thread")]
+async fn completion_de_la_base() {
+    use complete::{complete, Catalog};
+    for e in Engine::ALL {
+        let s = open(e).await;
+        let (db, sc) = seed(&s, "completion").await;
+        let labels = |c: &Catalog, q: &str| complete(c, q, q.len(), &[]).into_iter().map(|x| (x.label, x.insert)).collect::<Vec<_>>();
+        let cat = Catalog::load(&s, &db, &sc).await.unwrap().load_rest(&s).await;
+        if !e.is_sql() {
+            assert_eq!(labels(&cat, "db.clients.find({ no")[0].0, "nom");
+            continue;
+        }
+        assert_eq!(labels(&cat, "SELECT no")[0].0, "nom", "{e:?}");
+        assert_eq!(labels(&cat, "SELECT * FROM clien")[0].0, "clients", "{e:?}");
+        if e == Engine::MySql {
+            // Sans base choisie : les tables de tout le serveur, avec leur base.
+            let all = Catalog::load(&s, "", "").await.unwrap().load_rest(&s).await;
+            assert!(labels(&all, "SELECT * FROM clien").contains(&("clients".into(), format!("{db}.clients"))));
+            assert_eq!(labels(&all, &format!("SELECT * FROM {db}.clien"))[0].1, "clients");
+        }
+        if e == Engine::Postgres {
+            exec(&s, &db, "CREATE SCHEMA autre; CREATE TABLE autre.lointaine (cle_rare int)").await;
+            s.refresh(&db);
+            let c = Catalog::load(&s, &db, &sc).await.unwrap().load_rest(&s).await;
+            assert_eq!(labels(&c, "SELECT * FROM loint")[0].1, "autre.lointaine");
+            assert_eq!(labels(&c, "SELECT cle_r")[0].0, "cle_rare");
+            continue;
+        }
+        let mut unknown = vec![];
+        for f in functions::builtin(e).iter().filter(|f| f.signature.contains('(')) {
+            if let Err(x) = s.rows(&db, format!("SELECT {}()", f.name)).await {
+                let m = x.message.to_lowercase();
+                if (m.contains("function") && m.contains("does not exist")) || m.contains("not a recognized") {
+                    unknown.push(f.name);
+                }
+            }
+        }
+        assert!(unknown.is_empty(), "{e:?} : {unknown:?}");
+    }
+}

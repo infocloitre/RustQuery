@@ -2,11 +2,12 @@
 //! description au survol et définition (REQ-02, REQ-03, REQ-13).
 //! Tout part d'une copie du catalogue en mémoire : aucun accès réseau ici.
 
+use crate::functions::{self, Func, Ops};
 use crate::lexer::{lex, significant, statement_at, Tok, Token};
 use crate::store::Snippet;
 use crate::*;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// Catalogue en cache pour un onglet.
 #[derive(Clone, Default)]
@@ -14,21 +15,41 @@ pub struct Catalog {
     pub engine: Engine,
     pub db: String,
     pub schema: String,
+    /// Schémas de la base ; pour MySQL, qui n'en a pas, les autres bases du serveur.
     pub schemas: Arc<Vec<String>>,
     /// Tables des schémas chargés, le schéma courant en premier.
     pub tables: Vec<Arc<Vec<TableDef>>>,
     pub routines: Vec<Arc<Vec<DbObject>>>,
+    /// Colonnes de toute la base, regroupées par nom, calculées une fois.
+    everywhere: OnceLock<Arc<Vec<Everywhere>>>,
 }
 
+/// Une colonne et les tables qui la portent.
+struct Everywhere {
+    name: String,
+    detail: String,
+}
+
+/// Au-delà, lire tous les schémas coûterait trop au serveur ; ceux ouverts dans l'arbre restent proposés.
+const SCHEMAS: usize = 40;
+
 impl Catalog {
+    /// Sans connexion : les mots-clés et les fonctions du moteur seulement.
+    pub fn empty(engine: Engine) -> Catalog {
+        Catalog { engine, ..Default::default() }
+    }
     /// Charge ou relit le cache du schéma courant.
     pub async fn load(s: &Session, db: &str, schema: &str) -> Result<Catalog> {
         let mut c = Catalog { engine: s.engine(), db: db.into(), schema: schema.into(), ..Default::default() };
-        if db.is_empty() && s.engine() == Engine::MySql {
-            return Ok(c);
-        }
         if s.engine().has_schemas() {
             c.schemas = s.schemas(db).await?;
+        }
+        if s.engine() == Engine::MySql {
+            let all = s.databases().await.unwrap_or_default();
+            c.schemas = Arc::new(all.into_iter().filter(|x| x != db && !matches!(x.as_str(), "information_schema" | "mysql" | "performance_schema" | "sys")).collect());
+            if db.is_empty() {
+                return Ok(c);
+            }
         }
         c.tables.push(s.tables(db, schema).await?);
         for k in [ObjectKind::Function, ObjectKind::Procedure] {
@@ -37,10 +58,58 @@ impl Catalog {
             }
         }
         // Les autres schémas, s'ils ont déjà été ouverts.
-        for x in c.schemas.iter().filter(|x| x.as_str() != schema) {
-            c.tables.extend(s.cached_tables(db, x));
+        for x in c.others() {
+            c.tables.extend(if s.engine() == Engine::MySql { s.cached_tables(&x, "").map(|t| of_db(&t, &x)) } else { s.cached_tables(db, &x) });
         }
         Ok(c)
+    }
+    fn others(&self) -> Vec<String> {
+        self.schemas.iter().filter(|x| **x != self.schema).cloned().collect()
+    }
+    /// Ajoute les tables et les routines du reste de la base. Un schéma illisible est passé.
+    pub async fn load_rest(&self, s: &Session) -> Catalog {
+        let my = self.engine == Engine::MySql;
+        let mut c = Catalog { everywhere: OnceLock::new(), ..self.clone() };
+        c.tables.truncate((!my || !self.db.is_empty()) as usize);
+        for x in c.others().into_iter().take(SCHEMAS) {
+            let (db, sc) = if my { (x.as_str(), "") } else { (self.db.as_str(), x.as_str()) };
+            if let Ok(t) = s.tables(db, sc).await {
+                c.tables.push(if my { of_db(&t, &x) } else { t });
+            }
+            for k in [ObjectKind::Function, ObjectKind::Procedure] {
+                if !my && s.driver.caps().kinds.contains(&k) {
+                    c.routines.extend(s.objects(db, sc, k).await.ok());
+                }
+            }
+        }
+        c.everywhere();
+        c
+    }
+    /// Colonnes de toute la base, une entrée par nom.
+    fn everywhere(&self) -> &[Everywhere] {
+        self.everywhere.get_or_init(|| {
+            let mut m = std::collections::BTreeMap::<&str, (Vec<&str>, usize, &str)>::new();
+            for t in self.all_tables() {
+                for c in &t.columns {
+                    let x = m.entry(&c.name).or_insert((vec![], 0, &c.type_name));
+                    if x.0.len() < 3 {
+                        x.0.push(&t.name);
+                    }
+                    x.1 += 1;
+                }
+            }
+            let one = |(name, (tables, n, ty)): (&str, (Vec<&str>, usize, &str))| Everywhere { name: name.into(), detail: if n == 1 { format!("{} · {ty}", tables[0]) } else { format!("{}{}", tables.join(", "), if n > 3 { format!(" +{}", n - 3) } else { String::new() }) } };
+            Arc::new(m.into_iter().map(one).collect())
+        })
+    }
+    /// Nom à écrire : le schéma n'apparaît que s'il n'est pas celui de l'onglet.
+    fn write(&self, schema: &str, name: &str) -> String {
+        let e = self.engine;
+        if schema.is_empty() || schema == self.schema {
+            e.ident(name)
+        } else {
+            format!("{}.{}", e.ident(schema), e.ident(name))
+        }
     }
     pub fn all_tables(&self) -> impl Iterator<Item = &TableDef> {
         self.tables.iter().flat_map(|t| t.iter())
@@ -49,6 +118,11 @@ impl Catalog {
         let hit = |t: &&TableDef| t.name.eq_ignore_ascii_case(name) && (schema.is_empty() || t.schema.is_empty() || t.schema.eq_ignore_ascii_case(schema));
         self.all_tables().find(hit)
     }
+}
+
+/// Tables d'une autre base MySQL, marquées de son nom.
+fn of_db(t: &[TableDef], db: &str) -> Arc<Vec<TableDef>> {
+    Arc::new(t.iter().cloned().map(|t| TableDef { schema: db.into(), ..t }).collect())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,7 +362,7 @@ fn score(label: &str, prefix: &str) -> Option<u8> {
     }
 }
 
-const MAX: usize = 200;
+const MAX: usize = 1000;
 
 /// Propositions à la position du curseur.
 pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -> Vec<Suggestion> {
@@ -347,9 +421,19 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
             for r in cat.routines.iter().flat_map(|r| r.iter()).filter(|r| r.schema.eq_ignore_ascii_case(&owner)) {
                 add(1, &r.name, format!("{}(", e.ident(&r.name)), SugKind::Function, r.detail.clone());
             }
+            if e == Engine::Postgres && owner.eq_ignore_ascii_case("pg_catalog") {
+                for f in functions::builtin(e) {
+                    add(1, f.name, f.insert(), SugKind::Function, f.signature.into());
+                }
+            }
             if let Some(t) = cat.table("", &owner) {
                 for c in &t.columns {
                     add(0, &c.name, e.ident(&c.name), SugKind::Column, c.type_name.clone());
+                }
+            } else if !owner.is_empty() && !owner.eq_ignore_ascii_case("pg_catalog") && !cat.all_tables().any(|t| t.schema.eq_ignore_ascii_case(&owner)) && !virt.iter().any(|v| v.eq_ignore_ascii_case(&owner)) && !srcs.iter().any(|s| s.label().eq_ignore_ascii_case(&owner)) && !cat.schemas.iter().any(|s| s.eq_ignore_ascii_case(&owner)) {
+                // Alias pas encore déclaré (`SELECT c.` avant le FROM) : toutes les colonnes de la base.
+                for c in cat.everywhere() {
+                    add(1, &c.name, e.ident(&c.name), SugKind::Column, c.detail.clone());
                 }
             }
         }
@@ -369,7 +453,7 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
             for (s, o) in &known {
                 let a = short_alias(&t.name, &used);
                 for c in join_condition(e, t, &a, o, s.label()) {
-                    let name = if t.schema == cat.schema { e.ident(&t.name) } else { e.table(&t.schema, &t.name) };
+                    let name = cat.write(&t.schema, &t.name);
                     add(0, &format!("{} {a} ON {c}", t.name), format!("{name} {a} ON {c}"), SugKind::Join, tr("clé étrangère", "foreign key").into());
                     n += 1;
                 }
@@ -393,7 +477,7 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
     if wants_table {
         for t in cat.all_tables() {
             let own = t.schema == cat.schema || t.schema.is_empty();
-            let name = if own { e.ident(&t.name) } else { e.table(&t.schema, &t.name) };
+            let name = cat.write(&t.schema, &t.name);
             add(if own { 1 } else { 2 }, &t.name, name, if t.view { SugKind::View } else { SugKind::Table }, if own { t.comment.clone() } else { t.schema.clone() });
         }
         for s in cat.schemas.iter() {
@@ -401,6 +485,14 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
         }
         for v in &virt {
             add(0, v, e.ident(v), SugKind::Table, "WITH".into());
+        }
+        if matches!(up.as_str(), "FROM" | "JOIN" | "APPLY" | ",") {
+            for r in cat.routines.iter().flat_map(|r| r.iter()).filter(|r| r.kind == ObjectKind::Function) {
+                add(4, &r.name, format!("{}(", cat.write(&r.schema, &r.name)), SugKind::Function, r.detail.clone());
+            }
+            for f in functions::builtin(e).iter().filter(|f| functions::is_table(e, f.name)) {
+                add(4, f.name, f.insert(), SugKind::Function, f.signature.into());
+            }
         }
         if matches!(up.as_str(), "FROM" | "INTO" | "TABLE") {
             for k in ["SELECT", "ONLY", "IF EXISTS", "LATERAL"] {
@@ -434,22 +526,30 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
         for v in &virt {
             add(1, v, e.ident(v), SugKind::Alias, String::new());
         }
-        for f in e.functions() {
-            add(3, f, format!("{f}("), SugKind::Function, String::new());
+        if known.is_empty() {
+            // SELECT écrit avant son FROM : toutes les colonnes de la base.
+            for c in cat.everywhere() {
+                add(0, &c.name, e.ident(&c.name), SugKind::Column, c.detail.clone());
+            }
         }
         for r in cat.routines.iter().flat_map(|r| r.iter()) {
-            add(2, &r.name, format!("{}(", e.table(if r.schema == cat.schema && e != Engine::SqlServer { "" } else { &r.schema }, &r.name)), SugKind::Function, r.detail.clone());
+            add(2, &r.name, format!("{}(", if e == Engine::SqlServer { e.table(&r.schema, &r.name) } else { cat.write(&r.schema, &r.name) }), SugKind::Function, r.detail.clone());
         }
     }
     if matches!(clause.as_str(), "EXEC" | "EXECUTE" | "CALL") {
         for r in cat.routines.iter().flat_map(|r| r.iter()).filter(|r| r.kind == ObjectKind::Procedure) {
-            add(0, &r.name, e.table(if r.schema == cat.schema { "" } else { &r.schema }, &r.name), SugKind::Function, r.detail.clone());
+            add(0, &r.name, cat.write(&r.schema, &r.name), SugKind::Function, r.detail.clone());
         }
     }
     if known.is_empty() && !prefix.is_empty() {
         // SELECT écrit avant FROM : les tables restent utiles.
-        for t in cat.all_tables().take(2000) {
-            add(4, &t.name, e.ident(&t.name), SugKind::Table, String::new());
+        for t in cat.all_tables() {
+            add(2, &t.name, cat.write(&t.schema, &t.name), if t.view { SugKind::View } else { SugKind::Table }, t.comment.clone());
+        }
+    }
+    if columns || !prefix.is_empty() {
+        for f in functions::builtin(e) {
+            add(if f.common { 3 } else { 5 }, f.name, f.insert(), SugKind::Function, f.signature.into());
         }
     }
     for k in e.keywords() {
@@ -457,7 +557,7 @@ pub fn complete(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet]) -
     }
     if !prefix.is_empty() {
         for s in snippets {
-            add(5, &s.name, s.body.clone(), SugKind::Snippet, s.body.lines().next().unwrap_or("").into());
+            add(6, &s.name, s.body.clone(), SugKind::Snippet, s.body.lines().next().unwrap_or("").into());
         }
     }
     finish(out)
@@ -474,32 +574,6 @@ fn finish(mut v: Vec<(u8, u8, Suggestion)>) -> Vec<Suggestion> {
 }
 
 // ------------------------------------------------ MongoDB
-
-pub const MONGO_METHODS: &[(&str, &str)] = &[
-    ("find", "find({ $1 })"),
-    ("findOne", "findOne({ $1 })"),
-    ("aggregate", "aggregate([\n  { $match: { $1 } }\n])"),
-    ("countDocuments", "countDocuments({ $1 })"),
-    ("distinct", "distinct(\"$1\")"),
-    ("insertOne", "insertOne({ $1 })"),
-    ("insertMany", "insertMany([{ $1 }])"),
-    ("updateOne", "updateOne({ $1 }, { $set: { } })"),
-    ("updateMany", "updateMany({ $1 }, { $set: { } })"),
-    ("replaceOne", "replaceOne({ $1 }, { })"),
-    ("deleteOne", "deleteOne({ $1 })"),
-    ("deleteMany", "deleteMany({ $1 })"),
-    ("createIndex", "createIndex({ $1: 1 })"),
-    ("getIndexes", "getIndexes()"),
-    ("dropIndex", "dropIndex(\"$1\")"),
-    ("drop", "drop()"),
-    ("stats", "stats()"),
-];
-
-pub const MONGO_OPS: &[&str] = &[
-    "$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin", "$and", "$or", "$nor", "$not", "$exists", "$type", "$regex", "$options", "$expr", "$elemMatch", "$size", "$all", "$mod", "$text", "$set", "$unset", "$inc", "$push", "$pull", "$addToSet", "$rename", "$match", "$project", "$group", "$sort", "$limit", "$skip", "$unwind", "$lookup", "$addFields", "$count",
-    "$facet", "$bucket", "$bucketAuto", "$sortByCount", "$replaceRoot", "$sample", "$unionWith", "$graphLookup", "$merge", "$out", "$sum", "$avg", "$min", "$max", "$first", "$last", "$cond", "$ifNull", "$switch", "$dateToString", "$dateTrunc", "$year", "$month", "$dayOfMonth", "$concat", "$toUpper", "$toLower", "$toString", "$toInt", "$toDouble", "$toDate", "$toObjectId",
-    "$multiply", "$divide", "$subtract", "$add", "$round", "$arrayElemAt", "$filter", "$map", "$reduce", "$setWindowFields", "$densify", "$fill",
-];
 
 fn mongo_collection(src: &str, t: &[Token]) -> Option<String> {
     let i = t.iter().rposition(|x| x.is(src, "db"))?;
@@ -544,21 +618,26 @@ fn complete_mongo(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet])
     let last = txt(1);
     let depth: i32 = t.iter().map(|x| match x.text(head) { "(" | "{" | "[" => 1, ")" | "}" | "]" => -1, _ => 0 }).sum();
     if last == "." && depth <= 0 {
-        if txt(2) == "db" {
-            for t in cat.all_tables() {
+        // Le mot devant le point, ou devant l'appel qui le précède.
+        let call = (txt(2) == ")").then(|| opened(head, &t[..t.len() - 1])).flatten().and_then(|k| k.checked_sub(1)).map(|k| t[k].text(head));
+        if txt(2) == "db" || call == Some("getSiblingDB") {
+            // Les collections connues sont celles de la base de l'onglet.
+            for t in cat.all_tables().filter(|_| call.is_none()) {
                 let plain = t.name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.');
                 add(0, &t.name, if plain { t.name.clone() } else { format!("getCollection({})", serde_json::Value::String(t.name.clone())) }, SugKind::Table, "");
             }
-            for f in ["getCollection(", "runCommand({ ", "adminCommand({ ", "createCollection(", "createView(", "stats()", "getSiblingDB("] {
-                add(1, f, f.into(), SugKind::Function, "");
-            }
-        } else if txt(2) == ")" {
-            for f in ["sort({ ", "limit(", "skip(", "projection({ ", "count()", "explain()", "toArray()"] {
-                add(0, f, f.into(), SugKind::Function, "");
+            for (n, body, sig) in functions::MONGO_DB {
+                add(1, n, body.to_string(), SugKind::Function, sig);
             }
         } else {
-            for (n, body) in MONGO_METHODS {
-                add(0, n, body.replace("$1", ""), SugKind::Function, "");
+            let list = match call {
+                None | Some("getCollection" | "explain") => functions::MONGO_METHODS,
+                Some("find" | "findOne" | "sort" | "limit" | "skip" | "projection" | "project" | "hint" | "collation" | "maxTimeMS" | "batchSize" | "allowDiskUse" | "pretty" | "toArray") => functions::MONGO_CURSOR,
+                Some("aggregate") => &functions::MONGO_CURSOR[6..8],
+                _ => &[],
+            };
+            for (n, body, sig) in list {
+                add(0, n, body.to_string(), SugKind::Function, sig);
             }
         }
         return finish(out);
@@ -572,32 +651,125 @@ fn complete_mongo(cat: &Catalog, src: &str, cursor: usize, snippets: &[Snippet])
         }
         return finish(out);
     }
-    if prefix.starts_with('$') && !head[..word].ends_with(['"', '\'']) {
-        // Les 19 premiers servent aux filtres ; un pipeline les emploie tous.
-        let agg = head.contains(".aggregate");
-        for (i, o) in MONGO_OPS.iter().enumerate() {
-            add((!agg && i >= 19) as u8, o, o.to_string(), SugKind::Operator, "");
+    let quoted = head[..word].ends_with(['"', '\'']);
+    // La clé dont on écrit la valeur : `from: "…`.
+    let v = 1 + quoted as usize;
+    let key = if txt(v) == ":" { txt(v + 1).trim_matches(['"', '\'']) } else { "" };
+    if matches!(key, "from" | "coll" | "into" | "$out" | "$merge" | "$unionWith") || (quoted && txt(2) == "(" && txt(3) == "getCollection") {
+        for t in cat.all_tables() {
+            add(0, &t.name, if quoted { t.name.clone() } else { serde_json::Value::String(t.name.clone()).to_string() }, SugKind::Table, "");
         }
         return finish(out);
     }
-    let coll = mongo_collection(head, &t);
-    let quoted = head[..word].ends_with(['"', '\'']);
-    if let Some(t) = coll.and_then(|c| cat.table("", &c)) {
-        for c in &t.columns {
-            // Un chemin `a.b` doit être entre guillemets.
-            let ins = if c.name.contains('.') && !quoted && !prefix.starts_with('$') { format!("\"{}\"", c.name) } else if prefix.starts_with('$') { format!("${}", c.name) } else { c.name.clone() };
-            add(0, &if prefix.starts_with('$') { format!("${}", c.name) } else { c.name.clone() }, ins, SugKind::Column, &c.type_name);
+    let dollar = prefix.starts_with('$');
+    if dollar && quoted {
+        for (n, d) in [("$$ROOT", tr("document entier", "whole document")), ("$$CURRENT", tr("document courant", "current document")), ("$$NOW", tr("date et heure", "date and time")), ("$$REMOVE", tr("retire le champ", "removes the field")), ("$$this", "$map, $filter, $reduce"), ("$$value", "$reduce")] {
+            add(1, n, n.into(), SugKind::Keyword, d);
         }
     }
     if !quoted {
-        for o in MONGO_OPS {
-            add(2, o, o.to_string(), SugKind::Operator, "");
+        // La famille attendue d'abord ; les autres restent accessibles.
+        let here = mongo_place(head, &t);
+        let mut ops: Vec<(u8, &Func)> = functions::operators(here).iter().map(|f| (if dollar || here == Ops::Stage { 0 } else { 2 } + !f.common as u8, f)).collect();
+        for k in functions::OPS.into_iter().filter(|k| *k != here) {
+            for f in functions::operators(k) {
+                if !ops.iter().any(|o| o.1.name == f.name) {
+                    ops.push((5, f));
+                }
+            }
         }
-        for f in ["ObjectId(\"\")", "ISODate(\"\")", "NumberDecimal(\"\")", "NumberLong(\"\")", "UUID(\"\")", "true", "false", "null"] {
-            add(3, f, f.into(), SugKind::Function, "");
+        for (r, f) in ops {
+            add(r, f.name, f.name.into(), SugKind::Operator, f.signature);
+        }
+    }
+    if !dollar || quoted {
+        // Un champ cité en valeur s'écrit `"$champ"`.
+        let field = |n: &str| if dollar { format!("${n}") } else { n.to_string() };
+        let write = |n: &str| if n.contains('.') && !quoted { format!("\"{n}\"") } else { field(n) };
+        let from = (key == "foreignField" || key == "connectToField").then(|| t.iter().rposition(|x| x.text(head).trim_matches(['"', '\'']) == "from")).flatten().and_then(|k| t.get(k + 2)).map(|x| x.text(head).trim_matches(['"', '\'']).to_string());
+        match from.or_else(|| mongo_collection(head, &t)).and_then(|c| cat.table("", &c)) {
+            Some(t) => {
+                for c in &t.columns {
+                    add(1, &field(&c.name), write(&c.name), SugKind::Column, &c.type_name);
+                }
+            }
+            // Collection inconnue ou pas encore nommée : tous les champs de la base.
+            None => {
+                for c in cat.everywhere() {
+                    add(1, &field(&c.name), write(&c.name), SugKind::Column, &c.detail);
+                }
+            }
+        }
+    }
+    if !quoted && !dollar {
+        for (n, body, sig) in functions::MONGO_VALUES {
+            add(4, n, body.to_string(), SugKind::Function, sig);
         }
     }
     finish(out)
+}
+
+/// Rang de la parenthèse ouvrante qui répond à la dernière fermante.
+fn opened(src: &str, t: &[Token]) -> Option<usize> {
+    let mut d = 0;
+    for (k, x) in t.iter().enumerate().rev() {
+        match x.text(src) {
+            ")" | "]" | "}" => d += 1,
+            "(" | "[" | "{" => {
+                d -= 1;
+                if d == 0 {
+                    return Some(k);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Famille d'opérateurs attendue à la fin du texte, d'après la méthode et les clés traversées.
+fn mongo_place(src: &str, t: &[Token]) -> Ops {
+    // Chaque niveau ouvert : son signe, le mot ou la clé devant lui, et le nombre de virgules déjà passées.
+    let mut open: Vec<(&str, &str, usize)> = vec![];
+    for (k, x) in t.iter().enumerate() {
+        match x.text(src) {
+            c @ ("(" | "[" | "{") => {
+                let before = |i: usize| k.checked_sub(i).map_or("", |k| t[k].text(src)).trim_matches(['"', '\'']);
+                open.push((c, if c == "(" { before(1) } else if before(1) == ":" { before(2) } else { "" }, 0));
+            }
+            ")" | "]" | "}" => drop(open.pop()),
+            "," => {
+                if let Some(o) = open.last_mut() {
+                    o.2 += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some(at) = open.iter().rposition(|o| o.0 == "(") else { return Ops::Query };
+    let (_, method, arg) = open[at];
+    let inner = &open[at + 1..];
+    let update = method.starts_with("update") && arg == 1;
+    // Un tableau d'étapes : l'argument lui-même, ou celui d'une sous-requête.
+    let steps = inner.iter().rposition(|o| o.0 == "[" && o.1 == "pipeline").or_else(|| (inner.first().is_some_and(|o| o.0 == "[") && (update || matches!(method, "aggregate" | "createView"))).then_some(0));
+    let facet = inner.iter().position(|o| o.1 == "$facet").and_then(|f| inner[f..].iter().position(|o| o.0 == "[").map(|i| f + i));
+    let steps = steps.max(facet);
+    let inside = |v: &[(&str, &str, usize)], k: &str| v.iter().any(|o| o.1 == k);
+    if let Some(s) = steps {
+        let rest = &inner[s + 1..];
+        return match rest.get(1) {
+            _ if rest.len() <= 1 => Ops::Stage,
+            Some(o) if o.1 == "$match" && !inside(rest, "$expr") => Ops::Query,
+            _ => Ops::Expression,
+        };
+    }
+    if inside(inner, "$expr") {
+        Ops::Expression
+    } else if update {
+        Ops::Update
+    } else {
+        Ops::Query
+    }
 }
 
 // ------------------------------------------------ erreurs pendant la frappe
@@ -842,6 +1014,9 @@ pub fn hover(cat: &Catalog, src: &str, at: usize) -> Option<Hover> {
     if let Some(r) = cat.routines.iter().flat_map(|r| r.iter()).find(|r| r.name.eq_ignore_ascii_case(&name)) {
         return Some(Hover { range, text: format!("**{}**({}) — {}\n\n{}", e.table(&r.schema, &r.name), r.detail, r.kind.sql().to_lowercase(), r.comment), target: Some(r.clone()) });
     }
+    if let Some(f) = functions::find(e, &name).filter(|_| toks.get(k + 1).is_some_and(|n| n.text(stmt) == "(")) {
+        return Some(Hover { range, text: format!("`{}`", f.signature), target: None });
+    }
     cat.table("", &name).map(|t| Hover { range, text: table(t), target: Some(obj(t)) })
 }
 
@@ -860,7 +1035,7 @@ pub(crate) mod tests {
             foreign_keys: vec![ForeignKey { name: "fk".into(), columns: vec!["client_id".into()], ref_schema: s.into(), ref_table: "clients".into(), ref_columns: vec!["id".into()], ..Default::default() }],
             ..Default::default()
         };
-        Catalog { engine: e, db: "ventes".into(), schema: s.into(), schemas: Arc::new(vec!["public".into(), "archive".into()]), tables: vec![Arc::new(vec![clients, commandes])], routines: vec![] }
+        Catalog { engine: e, db: "ventes".into(), schema: s.into(), schemas: Arc::new(vec!["public".into(), "archive".into()]), tables: vec![Arc::new(vec![clients, commandes])], routines: vec![], ..Default::default() }
     }
     fn c(sql: &str) -> Vec<Suggestion> {
         let at = sql.find('|').unwrap();
@@ -889,6 +1064,64 @@ pub(crate) mod tests {
         assert_eq!(c("INSERT INTO clients (no|").first().unwrap().label, "nom");
         assert!(c("WITH x AS (SELECT 1) SELECT * FROM |").iter().any(|s| s.label == "x"));
         assert!(c("SELECT s.* FROM (SELECT nom FROM clients) s, comm|").iter().any(|s| s.label == "commandes"));
+    }
+    #[test]
+    fn toute_la_base() {
+        // Avant le FROM : colonnes, tables et fonctions de toute la base.
+        let v = c("SELECT no|");
+        assert_eq!((v[0].label.as_str(), v[0].detail.as_str()), ("nom", "clients · varchar(80)"));
+        assert!(v.iter().any(|s| s.insert == "now()"));
+        assert_eq!(c("SELECT |").iter().find(|s| s.label == "id").unwrap().detail, "clients, commandes");
+        assert_eq!(c("SELECT x.mon|")[0].label, "montant");
+        assert!(c("SELECT mon| FROM clients").iter().all(|s| s.label != "montant"));
+        assert_eq!(c("SELECT comm|")[0].insert, "commandes");
+    }
+    #[test]
+    fn fonctions_du_moteur() {
+        let f = |e: Engine, sql: &str| complete(&cat(e), sql, sql.len(), &[]);
+        let has = |v: &[Suggestion], n: &str| v.iter().any(|s| s.label == n && s.kind == SugKind::Function);
+        for (e, own, other) in [(Engine::Postgres, "date_trunc", "date_format"), (Engine::MySql, "date_format", "datefromparts"), (Engine::SqlServer, "datefromparts", "date_trunc")] {
+            let v = f(e, "SELECT dat");
+            assert!(has(&v, own) && !has(&v, other), "{e:?}");
+            assert_eq!(f(e, "SELECT ").iter().filter(|s| s.kind == SugKind::Function).count(), functions::builtin(e).len());
+            assert!(has(&f(e, &format!("SELECT * FROM clients WHERE {}", &own[..6])), own));
+        }
+        assert!(has(&f(Engine::Postgres, "SELECT * FROM gen"), "generate_series"));
+        assert!(!has(&f(Engine::Postgres, "SELECT * FROM low"), "lower"));
+        assert!(f(Engine::Postgres, "SELECT dat").iter().find(|s| s.label == "date_trunc").unwrap().detail.starts_with("date_trunc("));
+        assert!(hover(&cat(Engine::MySql), "SELECT lpad(nom, 3, ' ') FROM clients", 9).unwrap().text.contains("padstr"));
+    }
+    #[test]
+    fn mysql_sans_base() {
+        let mut k = cat(Engine::MySql);
+        k.tables = vec![of_db(&k.tables[0], "ventes")];
+        (k.db, k.schemas) = (String::new(), Arc::new(vec!["ventes".into()]));
+        let f = |s: &str| complete(&k, s, s.len(), &[]);
+        assert_eq!(f("SELECT * FROM cl")[0].insert, "ventes.clients");
+        assert_eq!(f("SELECT * FROM ventes.")[0].insert, "clients");
+        assert_eq!(f("SELECT * FROM ventes.clients c WHERE c.vi")[0].label, "ville");
+    }
+    #[test]
+    fn mongo_operateurs() {
+        let k = cat(Engine::Mongo);
+        let m = |s: &str| complete(&k, s, s.len(), &[]);
+        let first = |s: &str| m(s)[0].label.clone();
+        assert_eq!(first("db.clients.aggregate([{ $gr"), "$group");
+        assert!(m("db.clients.aggregate([{ ")[0].label.starts_with('$'));
+        assert_eq!(first("db.clients.aggregate([{ $group: { _id: 1, n: { $su"), "$sum");
+        assert_eq!(first("db.clients.aggregate([{ $match: { nom: { $re"), "$regex");
+        assert_eq!(first("db.clients.aggregate([{ $facet: { a: [{ $so"), "$sort");
+        assert_eq!(first("db.clients.updateOne({ id: 1 }, { $set"), "$set");
+        assert_eq!(first("db.clients.updateOne({ id: 1 }, { $pus"), "$push");
+        assert_eq!(first("db.clients.aggregate([{ $group: { _id: \"$vi"), "$ville");
+        assert_eq!(first("db.clients.aggregate([{ $lookup: { from: \"com"), "commandes");
+        assert_eq!(first("db.clients.aggregate([{ $lookup: { from: \"commandes\", localField: \"id\", foreignField: \"cl"), "client_id");
+        assert_eq!(first("db.getCollection(\"clients\").fi"), "find");
+        assert_eq!(first("db.clients.find({}).sort({ nom: 1 }).li"), "limit");
+        assert_eq!(first("db.clients.find({ _id: Obj"), "ObjectId");
+        assert_eq!(first("db.inconnue.find({ mon"), "montant");
+        assert_eq!(first("db.clients.find({ vi"), "ville");
+        assert!(m("db.clients.find({ $").iter().any(|s| s.label == "$jsonSchema" && !s.detail.is_empty()));
     }
     #[test]
     fn mongo() {
@@ -931,6 +1164,10 @@ pub(crate) mod tests {
         let t = std::time::Instant::now();
         let v = complete(&k, "SELECT * FROM table_4", 21, &[]);
         assert!(!v.is_empty());
+        assert!(t.elapsed().as_millis() < 50, "{:?}", t.elapsed());
+        k.everywhere();
+        let t = std::time::Instant::now();
+        assert!(complete(&k, "SELECT ta", 9, &[]).len() > 100);
         assert!(t.elapsed().as_millis() < 50, "{:?}", t.elapsed());
     }
 }

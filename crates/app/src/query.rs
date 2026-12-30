@@ -22,15 +22,19 @@ use std::sync::atomic::Ordering;
 pub struct Aid {
     pub cat: Option<Arc<Catalog>>,
     pub snippets: Arc<Vec<Snippet>>,
+    /// Numéro du dernier chargement demandé : un plus ancien n'écrase pas un plus récent.
+    load: usize,
 }
 type SharedAid = Rc<RefCell<Aid>>;
 
-struct Helper(SharedAid, String);
+struct Helper(SharedAid, String, Engine);
 
 impl CompletionProvider for Helper {
     fn completions(&self, text: &Rope, offset: usize, _: lsp_types::CompletionContext, _: &mut Window, cx: &mut App) -> Task<anyhow::Result<lsp_types::CompletionResponse>> {
         let a = self.0.borrow();
-        let (Some(cat), sn) = (a.cat.clone(), a.snippets.clone()) else { return Task::ready(Ok(lsp_types::CompletionResponse::Array(vec![]))) };
+        // Sans connexion, les fonctions et les mots-clés du moteur restent proposés.
+        let cat = a.cat.clone().unwrap_or_else(|| Arc::new(Catalog::empty(self.2)));
+        let sn = a.snippets.clone();
         let text = text.clone();
         cx.background_spawn(async move {
             let src = text.to_string();
@@ -90,7 +94,12 @@ impl DefinitionProvider for Helper {
         let Some(cat) = self.0.borrow().cat.clone() else { return Task::ready(Ok(vec![])) };
         let Some((h, t)) = complete::hover(&cat, &text.to_string(), offset).and_then(|h| h.target.clone().map(|t| (h, t))) else { return Task::ready(Ok(vec![])) };
         // L'adresse porte l'objet à ouvrir ; elle est lue par `show_document`.
-        let json = serde_json::to_vec(&(&self.1, &cat.db, &t)).unwrap_or_default();
+        // Une autre base MySQL tient lieu de schéma dans le catalogue.
+        let (mut t, mut db) = (t, cat.db.clone());
+        if cat.engine == Engine::MySql && !t.schema.is_empty() {
+            db = std::mem::take(&mut t.schema);
+        }
+        let json = serde_json::to_vec(&(&self.1, &db, &t)).unwrap_or_default();
         let hex: String = json.iter().map(|b| format!("{b:02x}")).collect();
         let Ok(uri) = format!("rustquery://object/{hex}").parse() else { return Task::ready(Ok(vec![])) };
         let r = lsp_types::Range { start: text.offset_to_position(h.range.start), end: text.offset_to_position(h.range.end) };
@@ -166,13 +175,15 @@ impl Code {
         let mut deco = None;
         let editor = cx.new(|cx| {
             let mut e = EditorState::new(window, cx).line_number(true).folding(true).soft_wrap(false).default_value(Str::from(src.to_string()));
-            let h = Rc::new(Helper(aid.clone(), conn.to_string()));
+            let h = Rc::new(Helper(aid.clone(), conn.to_string(), engine));
             let l = e.lsp_mut();
             l.completion_provider = Some(h.clone());
             l.hover_provider = Some(h.clone());
             l.definition_provider = Some(h);
             l.show_document = Some(Rc::new(show_document));
             l.completion_menu.max_width = px(560.);
+            // « no » se trouve aussi au milieu de « num_nonnulls » : c'est là qu'il est coloré.
+            l.set_completion_highlighter(Rc::new(|q, i| gpui_component::input::highlight_contains(i.filter_text.as_deref().unwrap_or(q).trim_start_matches(['"', '`', '[']), i)));
             deco = Some(e.create_decorations_collection(vec![], cx));
             e
         });
@@ -250,12 +261,35 @@ impl Code {
     /// Charge le catalogue qui sert à la complétion.
     pub fn catalog(&mut self, s: &Arc<Session>, db: &str, schema: &str, window: &mut Window, cx: &mut Context<Self>) {
         let (s, db, schema) = (s.clone(), db.to_string(), schema.to_string());
-        bg(window, cx, async move { Catalog::load(&s, &db, &schema).await }, |t: &mut Self, r, window, cx| {
-            if let Ok(c) = r {
-                t.aid.borrow_mut().cat = Some(Arc::new(c));
-                t.paint(window, cx);
+        let n = {
+            let mut a = self.aid.borrow_mut();
+            a.load += 1;
+            a.load
+        };
+        let s2 = s.clone();
+        bg(window, cx, async move { Catalog::load(&s, &db, &schema).await }, move |t: &mut Self, r, window, cx| {
+            if t.aid.borrow().load != n {
+                return;
+            }
+            match r {
+                Ok(c) => {
+                    let c = Arc::new(c);
+                    t.set_catalog(c.clone(), window, cx);
+                    // Le schéma de l'onglet d'abord, le reste de la base ensuite.
+                    bg(window, cx, async move { Ok(c.load_rest(&s2).await) }, move |t: &mut Self, r: Result<Catalog>, window, cx| {
+                        let last = t.aid.borrow().load == n;
+                        if let (Ok(c), true) = (r, last) {
+                            t.set_catalog(Arc::new(c), window, cx);
+                        }
+                    });
+                }
+                Err(e) => warn(format!("{} {}", tr("Complétion sans les tables :", "Completion without tables:"), e.message), window, cx),
             }
         });
+    }
+    fn set_catalog(&mut self, c: Arc<Catalog>, window: &mut Window, cx: &mut Context<Self>) {
+        self.aid.borrow_mut().cat = Some(c);
+        self.paint(window, cx);
     }
 }
 
@@ -313,6 +347,9 @@ pub struct QueryPage {
     planning: Option<CancellationToken>,
     pub params: HashMap<String, Option<String>>,
     compared: Option<Str>,
+    /// Le catalogue de la complétion a été demandé ; une ouverture de connexion a été tentée.
+    linked: bool,
+    tried: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -324,6 +361,8 @@ pub fn open(conn: &str, db: &str, schema: &str, sql: &str, run: bool, window: &m
     if run {
         let p = p.clone();
         window.defer(cx, move |w, cx| p.update(cx, |p, cx| p.run(true, w, cx)));
+    } else {
+        p.update(cx, |p, cx| p.link(true, window, cx));
     }
     Some(p)
 }
@@ -348,7 +387,10 @@ pub fn touch(cx: &mut App) {
 impl QueryPage {
     pub fn new(c: &Connection, db: &str, schema: &str, sql: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let code = cx.new(|cx| Code::new(c.engine, &c.id, sql, window, cx));
-        let _subs = vec![cx.subscribe(&code, |_, _, _: &CodeEvent, cx| cx.notify())];
+        let _subs = vec![cx.subscribe_in(&code, window, |t: &mut Self, _, _: &CodeEvent, window, cx| {
+            t.link(false, window, cx);
+            cx.notify();
+        })];
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
         let mut p = QueryPage {
             conn: c.id.clone(),
@@ -368,12 +410,14 @@ impl QueryPage {
             planning: None,
             params: HashMap::new(),
             compared: None,
+            linked: false,
+            tried: false,
             _subs,
         };
         if p.schema.is_empty() && !p.db.is_empty() {
             p.schema = c.engine.default_schema().into();
         }
-        // Onglet rouvert sans connexion : le catalogue attendra la première exécution.
+        // Onglet rouvert sans connexion : le catalogue attendra la première frappe.
         if let Some(s) = core(cx).sessions.get(&c.id).cloned() {
             p.attach(&s, window, cx);
         }
@@ -399,7 +443,30 @@ impl QueryPage {
         core(cx).conn(&self.conn).map(|c| c.engine).unwrap_or_default()
     }
 
+    /// Obtient le catalogue de la complétion, en ouvrant la connexion au besoin.
+    /// `ask` : l'utilisateur vient d'ouvrir l'onglet, un mot de passe peut lui être demandé ;
+    /// pendant la frappe, une connexion impossible reste silencieuse.
+    fn link(&mut self, ask: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.linked {
+            return;
+        }
+        let id = self.conn.clone();
+        if let Some(s) = core(cx).sessions.get(&id).cloned() {
+            return self.attach(&s, window, cx);
+        }
+        // Un seul essai ; ensuite, une session ouverte ailleurs suffira.
+        if std::mem::replace(&mut self.tried, true) {
+            return;
+        }
+        if ask {
+            let this = cx.entity().downgrade();
+            return window.defer(cx, move |window, cx| with_session(&id, window, cx, move |s, window, cx| drop(this.update(cx, |t, cx| t.attach(&s, window, cx)))));
+        }
+        crate::state::try_session(&id, window, cx, |t: &mut Self, s, window, cx| t.attach(&s, window, cx));
+    }
+
     fn attach(&mut self, s: &Arc<Session>, window: &mut Window, cx: &mut Context<Self>) {
+        self.linked = true;
         if self.db.is_empty() {
             self.db = s.default_db();
         }
