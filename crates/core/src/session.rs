@@ -291,11 +291,13 @@ pub struct Execution {
     pub cancel: CancellationToken,
     pub started: Instant,
     changed: Notify,
+    /// Levé dès que `done` est vrai.
+    pub ended: CancellationToken,
 }
 
 impl Execution {
     fn new() -> Arc<Self> {
-        Arc::new(Execution { state: Default::default(), cancel: CancellationToken::new(), started: Instant::now(), changed: Notify::new() })
+        Arc::new(Execution { state: Default::default(), cancel: CancellationToken::new(), started: Instant::now(), changed: Notify::new(), ended: CancellationToken::new() })
     }
     pub fn snapshot(&self) -> ExecState {
         let mut s = self.state.lock().unwrap().clone();
@@ -399,6 +401,7 @@ impl Runner {
                 s.done = true;
             });
             e.changed.notify_waiters();
+            e.ended.cancel();
         });
         ex
     }

@@ -581,7 +581,8 @@ impl QueryPage {
             t.exec = Some(ex.clone());
             t.pane = Pane::Result(t.shown.len());
             let mut last = 0;
-            poll(window, cx, 40, move |t: &mut Self, window, cx| {
+            let end = ex.ended.clone();
+            poll_or(window, cx, 40, move || end.clone().cancelled_owned(), move |t: &mut Self, window, cx| {
                 // Une autre exécution a pris la place.
                 if t.exec.as_ref().is_none_or(|e| !Arc::ptr_eq(e, &ex)) {
                     return false;

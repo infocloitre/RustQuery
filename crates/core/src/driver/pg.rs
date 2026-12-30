@@ -226,7 +226,7 @@ async fn kill(ctl: Arc<tokio::sync::Mutex<Option<PgConnection>>>, o: PgConnectOp
             *g = PgConnection::connect_with(&o).await.ok();
         }
         if let Some(c) = g.as_mut() {
-            if sqlx::query("SELECT pg_cancel_backend($1)").bind(pid).execute(c).await.is_ok() {
+            if c.execute(sqlx::raw_sql(AssertSqlSafe(format!("SELECT pg_cancel_backend({pid})")))).await.is_ok() {
                 return;
             }
         }

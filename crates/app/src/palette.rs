@@ -116,7 +116,7 @@ pub fn list(title: &str, hint: &str, all: Vec<Entry>, window: &mut Window, cx: &
             let i = l.read(cx).input.clone();
             i.update(cx, |i, cx| i.focus(window, cx));
         }
-        d.when(!title.is_empty(), |d| d.title(title.clone())).w(px(640.)).margin_top(px(90.)).child(l.clone())
+        d.map(|d| if title.is_empty() { d.close_button(false) } else { d.title(title.clone()) }).w(px(640.)).margin_top(px(90.)).child(l.clone())
     });
 }
 

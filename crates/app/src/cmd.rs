@@ -107,7 +107,20 @@ pub fn pretty(key: &str) -> String {
             if let Some(f) = l.get_mut(0..1) {
                 f.make_ascii_uppercase();
             }
-            v.push(l);
+            let named = match last {
+                "enter" => tr("Entrée", "Enter"),
+                "escape" => tr("Échap", "Esc"),
+                "space" => tr("Espace", "Space"),
+                "delete" => tr("Suppr", "Delete"),
+                "backspace" => tr("Retour arrière", "Backspace"),
+                "tab" => "Tab",
+                "up" => "↑",
+                "down" => "↓",
+                "left" => "←",
+                "right" => "→",
+                _ => &l,
+            };
+            v.push(named.to_string());
             v.join("+")
         })
         .collect::<Vec<_>>()

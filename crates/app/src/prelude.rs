@@ -47,9 +47,15 @@ pub fn bg_app<R: Send + 'static>(window: &Window, cx: &mut App, work: impl Futur
 }
 
 /// Suit un compteur partagé pendant une tâche longue.
-pub fn poll<T: 'static>(window: &Window, cx: &mut Context<T>, ms: u64, mut f: impl FnMut(&mut T, &mut Window, &mut Context<T>) -> bool + 'static) {
+pub fn poll<T: 'static>(window: &Window, cx: &mut Context<T>, ms: u64, f: impl FnMut(&mut T, &mut Window, &mut Context<T>) -> bool + 'static) {
+    poll_or(window, cx, ms, std::future::pending, f)
+}
+
+/// Comme `poll`, mais sans attendre l'échéance quand `wake` se termine.
+pub fn poll_or<T: 'static, W: Future<Output = ()> + 'static>(window: &Window, cx: &mut Context<T>, ms: u64, wake: impl Fn() -> W + 'static, mut f: impl FnMut(&mut T, &mut Window, &mut Context<T>) -> bool + 'static) {
     cx.spawn_in(window, async move |this, cx| loop {
-        cx.background_executor().timer(std::time::Duration::from_millis(ms)).await;
+        let tick = cx.background_executor().timer(std::time::Duration::from_millis(ms));
+        futures::future::select(tick, std::pin::pin!(wake())).await;
         match this.update_in(cx, |t, w, cx| {
             cx.notify();
             f(t, w, cx)
