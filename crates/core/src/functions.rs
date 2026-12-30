@@ -92,12 +92,9 @@ pub const OPS: [Ops; 4] = [Ops::Query, Ops::Update, Ops::Stage, Ops::Expression]
 pub fn operators(k: Ops) -> &'static [Func] {
     static ALL: OnceLock<[Vec<Func>; 4]> = OnceLock::new();
     &ALL.get_or_init(|| {
+        // Ligne par ligne : sous Windows, Git écrit le fichier avec des fins de ligne CRLF.
         let src = include_str!("functions/mongodb.txt");
-        ["[query]\n", "[update]\n", "[stage]\n", "[expression]\n"].map(|h| {
-            let s = src.split_once(h).map_or("", |x| x.1);
-            let s = s.find("\n[").map_or(s, |i| &s[..i]);
-            s.lines().filter_map(|l| l.split_once(' ')).map(|(n, s)| func(n, s)).collect()
-        })
+        ["[query]", "[update]", "[stage]", "[expression]"].map(|h| src.lines().skip_while(|l| *l != h).skip(1).take_while(|l| !l.starts_with('[')).filter_map(|l| l.split_once(' ')).map(|(n, s)| func(n, s)).collect())
     })[k as usize]
 }
 
