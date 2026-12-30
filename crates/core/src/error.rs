@@ -132,6 +132,7 @@ impl From<sqlx::Error> for Error {
                 }
                 err
             }
+            sqlx::Error::Protocol(m) if m.contains("GSSAPI") => Error::new(ErrKind::Auth, format!("{}\n{m}", tr("Kerberos : pas de ticket utilisable. Ouvrez une session du domaine, et vérifiez que l'adresse du serveur est bien son nom complet dans le domaine.", "Kerberos: no usable ticket. Sign in to the domain, and check that the server address is its full domain name."))),
             sqlx::Error::Tls(e) => Error::new(ErrKind::Tls, chain(&*e)),
             sqlx::Error::Io(e) => Error::new(ErrKind::Network, e.to_string()),
             sqlx::Error::PoolTimedOut => Error::new(ErrKind::Timeout, "timeout"),

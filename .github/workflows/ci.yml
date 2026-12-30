@@ -54,6 +54,8 @@ jobs:
             exit 1
           }
           docker compose -f tests/docker/auth/compose.yml down -v
+      - name: Entra ID, demande de code au vrai service de Microsoft (CNX-09)
+        run: RQ_ENTRA=1 cargo test --locked -p rustquery-core --test auth entra_microsoft -- --nocapture
       - name: IA locale avec un vrai Ollama (AST-11)
         run: |
           docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama

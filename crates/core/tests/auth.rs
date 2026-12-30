@@ -101,7 +101,7 @@ async fn kerberos() {
         for c in &all {
             let e = who(c, "").await.expect_err("ouvert sans ticket");
             // Un serveur éteint ne prouverait rien.
-            assert_ne!(e.kind, ErrKind::Network, "{:?} : {}", c.engine, e.full());
+            assert_eq!(e.kind, ErrKind::Auth, "{:?} : {}", c.engine, e.full());
             println!("{:?} refuse sans ticket : {}", c.engine, e.full());
         }
         return;
@@ -117,7 +117,8 @@ async fn kerberos() {
     }
     std::env::set_var("KRB5CCNAME", "FILE:/nonexistent");
     for c in &all {
-        assert!(who(c, "").await.is_err(), "{:?} ouvert sans ticket", c.engine);
+        let e = who(c, "").await.expect_err("ouvert sans ticket");
+        assert_eq!(e.kind, ErrKind::Auth, "{:?} : {}", c.engine, e.full());
     }
 }
 
@@ -148,4 +149,30 @@ async fn compte_windows() {
     let open = |p: &str| Session::open(c.clone(), Secrets { password: p.into(), ..Default::default() });
     assert!(me(open(password).await.unwrap_or_else(|e| panic!("{}", e.full()))).await.eq_ignore_ascii_case(user));
     assert_eq!(open("faux").await.err().unwrap().kind, ErrKind::Auth);
+}
+
+/// Le vrai service de Microsoft accepte les demandes de l'application. Aller plus loin exige un compte.
+#[tokio::test(flavor = "multi_thread")]
+async fn entra_microsoft() {
+    init();
+    if std::env::var("RQ_ENTRA").is_err() {
+        return println!("RQ_ENTRA absent : service de Microsoft non appelé");
+    }
+    for e in [Engine::SqlServer, Engine::Postgres, Engine::MySql] {
+        let c = Connection { auth: Auth::Entra, ..Connection::new(e) };
+        let d = entra::start(&c).await.unwrap_or_else(|x| panic!("{e:?} : {}", x.full()));
+        assert!(!d.user_code.is_empty() && d.url.starts_with("https://"), "{d:?}");
+        println!("{e:?} : code reçu, à saisir sur {}", d.url);
+        // Tant que personne n'a saisi le code, Microsoft répond « en attente » et l'application patiente.
+        let k = CancellationToken::new();
+        let k2 = k.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(8)).await;
+            k2.cancel();
+        });
+        assert_eq!(entra::wait(&c, &d, &k).await.err().unwrap().kind, ErrKind::Cancelled);
+        let x = entra::refresh(&c, "faux").await.err().unwrap();
+        assert_eq!(x.kind, ErrKind::Auth);
+        assert!(x.message.contains("AADSTS"), "{}", x.message);
+    }
 }
