@@ -197,6 +197,11 @@ pub struct Target {
 
 impl Target {
     pub async fn open(cfg: Connection, secrets: Secrets) -> Result<Target> {
+        use crate::config::{Auth, TlsMode};
+        if cfg.auth == Auth::Entra && matches!(cfg.tls.mode, TlsMode::Disable | TlsMode::Prefer) {
+            // Le jeton part tel quel : jamais sur une liaison qui peut être en clair.
+            return Err(Error::new(ErrKind::Tls, tr("Entra ID envoie un jeton d'accès : choisissez un mode TLS obligatoire.", "Entra ID sends an access token: choose a mandatory TLS mode.")));
+        }
         let tunnel = if cfg.ssh.enabled {
             let to = (cfg.engine != Engine::Mongo).then(|| (cfg.host.clone(), cfg.port));
             Some(Tunnel::start(&cfg.ssh, &secrets.ssh, to).await?)

@@ -239,7 +239,13 @@ impl Form {
             .child(field(tr("Nom", "Name"), self.input("name")))
             .child(field(tr("Serveur", "Host"), h_flex().gap_2().child(div().flex_1().child(self.input("host"))).child(div().w(px(90.)).child(self.input("port")))))
             .when(e == Engine::SqlServer, |d| d.child(field(tr("Instance nommée", "Named instance"), self.input("instance"))))
-            .child(field(tr("Authentification", "Authentication"), self.pick("auth", cur, auths, cx, |t, a| t.cfg.auth = a)))
+            .child(field(tr("Authentification", "Authentication"), self.pick("auth", cur, auths, cx, |t, a| {
+                t.cfg.auth = a;
+                // Un jeton Entra ne part que vers un serveur dont le certificat est vérifié, sauf choix contraire.
+                if a == Auth::Entra && matches!(t.cfg.tls.mode, TlsMode::Disable | TlsMode::Prefer) {
+                    t.cfg.tls.mode = TlsMode::VerifyFull;
+                }
+            })))
             .when(c.auth != Auth::None && !(c.auth == Auth::Integrated && e == Engine::SqlServer), |d| d.child(field(tr("Utilisateur", "User"), self.input("user"))))
             .when(pw, |d| {
                 d.child(field(tr("Mot de passe", "Password"), Input::new(&self.f["password"]).small().mask_toggle())).child(field(

@@ -10,7 +10,7 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | CNX-04 | 1 | `core/driver/mssql.rs` | `drivers` pour le compte SQL ; `auth::compte_windows` dans la CI Windows |
 | CNX-05, 06 | 1 | `core/config.rs`, `app/conn.rs` | `drivers::transactions_et_lecture_seule` |
 | CNX-07, 08 | 2 | `core/config.rs`, `app/tools/local.rs` | unitaires de `config` |
-| CNX-09 | 4 | `core/kerberos.rs`, `core/entra.rs`, `core/driver/` | `auth::kerberos` et `auth::ldap` contre un vrai annuaire, sauvegardes comprises, sous Linux et (Kerberos) sous Windows ; `services::code_appareil_entra` contre un faux serveur Entra ; `auth::entra_microsoft` demande un code au vrai service. La connexion complète exige un compte et reste à essayer. Kerberos n'existe pas pour MySQL Community, il n'est pas proposé |
+| CNX-09 | 4 | `core/kerberos.rs`, `core/entra.rs`, `core/driver/` | `auth::kerberos` et `auth::ldap` contre un vrai annuaire, sauvegardes comprises, sous Linux et (Kerberos) sous Windows ; `services::code_appareil_entra` contre un faux serveur Entra ; `auth::entra_microsoft` demande un code au vrai service. `auth::entra_exige_tls` : le jeton ne part jamais en clair. La connexion complète exige un compte et reste à essayer. Kerberos n'existe pas pour MySQL Community, il n'est pas proposé |
 | ARB-01 à 04 | 1, 2 | `app/tree.rs`, `app/palette.rs`, `core/search.rs` | unitaires de `search` |
 | ARB-05 | 3 | `core/search.rs`, `app/tools/search.rs` | `data::recherche_profil_suivi` |
 | ONG-01 à 04 | 1, 2 | `app/workspace.rs` | à la main |

@@ -176,3 +176,17 @@ async fn entra_microsoft() {
         assert!(x.message.contains("AADSTS"), "{}", x.message);
     }
 }
+
+/// Le jeton ne part que sur une liaison chiffrée.
+#[tokio::test(flavor = "multi_thread")]
+async fn entra_exige_tls() {
+    init();
+    for e in [Engine::SqlServer, Engine::Postgres, Engine::MySql] {
+        for m in [TlsMode::Disable, TlsMode::Prefer] {
+            let mut c = Connection { auth: Auth::Entra, ..Connection::new(e) };
+            c.tls.mode = m;
+            let x = Session::open(c, Secrets { password: "jeton".into(), ..Default::default() }).await.err().expect("jeton envoyé en clair");
+            assert_eq!(x.kind, ErrKind::Tls, "{e:?} : {}", x.full());
+        }
+    }
+}
