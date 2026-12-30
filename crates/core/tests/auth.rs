@@ -32,6 +32,36 @@ async fn who(c: &Connection, password: &str) -> Result<String> {
     Ok(r[0].iter().map(|v| v.str()).collect::<Vec<_>>().join(" "))
 }
 
+/// Sauvegarde puis restauration avec les outils officiels, sous la même identité.
+async fn dump(c: &Connection, password: &str) {
+    let tools = std::env::var("RQ_TOOLS").unwrap_or_default();
+    if backup::find_tool(backup::tool_name(c.engine, false), &tools).is_none() {
+        assert!(std::env::var("CI").is_err(), "outil absent : {}", backup::tool_name(c.engine, false));
+        return println!("{:?} : outil absent, sauvegarde non testée", c.engine);
+    }
+    let sec = Secrets { password: password.into(), ..Default::default() };
+    let o = backup::Options { tools, clean: true, ..Default::default() };
+    let dir = std::env::temp_dir().join(format!("rq-auth-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("sauvegarde").display().to_string();
+    let log = |m: &str| println!("  {m}");
+    let k = Default::default();
+    if c.engine == Engine::Mongo {
+        let s = Session::open(c.clone(), sec.clone()).await.unwrap();
+        for q in ["db.essai.drop()", "db.essai.insertMany([{n: 1}, {n: 2}])"] {
+            s.rows("rq_auth", q).await.unwrap_or_else(|e| panic!("{q} : {}", e.full()));
+        }
+        backup::backup(c, &sec, "rq_auth", &f, &o, &log, &k).await.unwrap_or_else(|e| panic!("{}", e.full()));
+        s.rows("rq_auth", "db.essai.drop()").await.unwrap();
+        backup::restore(c, &sec, "rq_auth", &f, &o, &log, &k).await.unwrap_or_else(|e| panic!("{}", e.full()));
+        assert_eq!(s.rows("rq_auth", "db.essai.find()").await.unwrap().1.len(), 2);
+    } else {
+        backup::backup(c, &sec, "postgres", &f, &o, &log, &k).await.unwrap_or_else(|e| panic!("{}", e.full()));
+        assert!(std::fs::metadata(&f).unwrap().len() > 0);
+    }
+    std::fs::remove_dir_all(dir).ok();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn ldap() {
     if !on() {
@@ -47,6 +77,9 @@ async fn ldap() {
         assert!(w.contains(name), "{uri} : {w}");
         let e = who(&c, "faux").await.unwrap_err();
         assert_eq!(e.kind, ErrKind::Auth, "{uri} : {}", e.full());
+        if c.engine == Engine::Mongo {
+            dump(&c, "Annuaire1!").await;
+        }
         if c.engine != Engine::Postgres {
             // Le mot de passe de l'annuaire ne part jamais sur une liaison en clair.
             c.tls.mode = TlsMode::Prefer;
@@ -69,6 +102,7 @@ async fn kerberos() {
         // Aucun mot de passe : seul le ticket de la session ouvre la porte.
         let w = who(c, "").await.unwrap_or_else(|e| panic!("{:?} : {}", c.engine, e.full()));
         assert!(w.contains("alice"), "{w}");
+        dump(c, "").await;
     }
     std::env::set_var("KRB5CCNAME", "FILE:/nonexistent");
     for c in &all {

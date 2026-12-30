@@ -134,6 +134,10 @@ fn mongo_args(cmd: &mut tokio::process::Command, t: &Target) -> Result<Option<St
     }
     if !matches!(c.tls.mode, TlsMode::Disable | TlsMode::Prefer) {
         cmd.arg("--ssl");
+        if c.tls.mode == TlsMode::Require {
+            // Comme la connexion de l'application : chiffrée, sans contrôle du certificat.
+            cmd.arg("--tlsInsecure");
+        }
         if !c.tls.ca.is_empty() {
             cmd.arg(format!("--sslCAFile={}", c.tls.ca));
         }

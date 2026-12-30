@@ -46,7 +46,7 @@ jobs:
       - name: Kerberos et LDAP (CNX-09)
         run: |
           docker compose -f tests/docker/auth/compose.yml up -d --build --wait
-          export KRB5_CONFIG="$PWD/tests/docker/auth/krb5.conf" KRB5CCNAME="FILE:$RUNNER_TEMP/ticket" RQ_AUTH=1
+          export KRB5_CONFIG="$PWD/tests/docker/auth/krb5.conf" KRB5CCNAME="FILE:$RUNNER_TEMP/ticket" RQ_TOOLS="$RUNNER_TEMP/outils" RQ_AUTH=1
           # Compte jetable, défini dans tests/docker/auth.
           echo 'Annuaire1!' | kinit alice
           cargo test --locked -p rustquery-core --features kerberos --test auth -- --test-threads 1 --nocapture || {
