@@ -4,9 +4,10 @@ use super::place::{place, Place};
 use crate::cmd::Cmd;
 use crate::prelude::*;
 use crate::workspace::open_page;
-use gpui::{canvas, point, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Point, ScrollEvent};
+use gpui::{canvas, point, Bounds, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Point, ScrollEvent};
 use rustquery_core::model::{self, Model, HEAD, ROW};
 use rustquery_core::sync;
+use std::{cell::Cell, rc::Rc};
 
 struct Diagram {
     m: Model,
@@ -18,11 +19,15 @@ struct Diagram {
     pan: (f32, f32),
     drag: Option<(Option<String>, Point<Pixels>, f32, f32)>,
     selected: Option<String>,
+    /// Tables placées à la main : ne pas les ranger sans qu'on le demande.
+    moved: bool,
+    /// Place du plan dans la fenêtre, pour zoomer autour du pointeur.
+    area: Rc<Cell<Bounds<Pixels>>>,
 }
 
 fn show(m: Model, conn: &str, db: &str, saved: bool, window: &mut Window, cx: &mut App) {
     let (conn, db) = (conn.to_string(), db.to_string());
-    let p = cx.new(|_| Diagram { m, conn, db, saved, zoom: 1., pan: (0., 0.), drag: None, selected: None });
+    let p = cx.new(|_| Diagram { m, conn, db, saved, zoom: 1., pan: (0., 0.), drag: None, selected: None, moved: saved, area: Default::default() });
     open_page(p, window, cx);
 }
 
@@ -63,10 +68,14 @@ impl Diagram {
                             if let Some(p) = t.m.positions.remove(&o) {
                                 t.m.positions.insert(d.name.clone(), p);
                             }
+                            if let Some(f) = t.m.fields.remove(&o) {
+                                t.m.fields.insert(d.name.clone(), f);
+                            }
                             for k in t.m.tables.iter_mut().flat_map(|t| t.foreign_keys.iter_mut()).filter(|k| k.ref_table == o) {
                                 k.ref_table = d.name.clone();
                             }
                         }
+                        t.follow_columns(i, &d);
                         t.m.tables[i] = d;
                     }
                     None => {
@@ -81,6 +90,91 @@ impl Diagram {
         });
         let (c, d) = (self.conn.clone(), self.db.clone());
         window.defer(cx, move |w, cx| crate::structure::open_model(&c, &d, def, fresh, Some(save), w, cx));
+    }
+
+    /// Le choix des champs d'une table suit ses colonnes renommées ou ajoutées.
+    fn follow_columns(&mut self, i: usize, new: &TableDef) {
+        let old = &self.m.tables[i];
+        let Some(f) = self.m.fields.get_mut(&new.name) else { return };
+        for (j, c) in new.columns.iter().enumerate() {
+            if old.columns.iter().any(|o| o.name == c.name) {
+                continue;
+            }
+            match old.columns.get(j).filter(|o| old.columns.len() == new.columns.len() && !new.columns.iter().any(|n| n.name == o.name)) {
+                Some(o) => f.iter_mut().filter(|x| **x == o.name).for_each(|x| *x = c.name.clone()),
+                None => f.push(c.name.clone()),
+            }
+        }
+    }
+
+    /// Change l'échelle sans déplacer le point `at` du plan.
+    fn zoom_at(&mut self, f: f32, at: (f32, f32)) {
+        let z = (self.zoom * f).clamp(0.2, 3.);
+        let k = z / self.zoom;
+        self.pan = (at.0 - (at.0 - self.pan.0) * k, at.1 - (at.1 - self.pan.1) * k);
+        self.zoom = z;
+    }
+
+    /// Les tables changent de hauteur : on les resserre, sauf si elles ont été placées à la main.
+    fn resized(&mut self, cx: &mut Context<Self>) {
+        if !self.moved {
+            self.m.positions.clear();
+            self.m.arrange();
+        }
+        self.keep(cx);
+        cx.notify();
+    }
+
+    /// Champs de la table choisie, à cocher pour les voir dans le diagramme.
+    fn fields(&self, t: &TableDef, cx: &Context<Self>) -> impl IntoElement {
+        let shown: HashSet<String> = self.m.visible(t).iter().map(|c| c.name.clone()).collect();
+        let set = |id: &'static str, label: &'static str, tip: &'static str, f: fn(&TableDef) -> Option<Vec<String>>| {
+            let n = t.name.clone();
+            Button::new(id).xsmall().outline().label(label).tooltip(tip).on_click(cx.listener(move |t, _, _, cx| {
+                let v = t.m.tables.iter().find(|x| x.name == n).and_then(f);
+                match v {
+                    Some(v) => drop(t.m.fields.insert(n.clone(), v)),
+                    None => drop(t.m.fields.remove(&n)),
+                }
+                t.resized(cx);
+            }))
+        };
+        let own = self.m.fields.contains_key(&t.name);
+        v_flex()
+            .w(px(250.))
+            .flex_none()
+            .h_full()
+            .border_l_1()
+            .border_color(cx.theme().border)
+            .bg(cx.theme().background)
+            .child(
+                v_flex()
+                    .p_2()
+                    .gap_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(div().truncate().font_semibold().child(t.name.clone()))
+                    .child(note(format!("{} {} / {}", tr("Champs visibles :", "Visible fields:"), shown.len(), t.columns.len()), cx))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .child(set("fa", tr("Tous", "All"), tr("Montrer tous les champs", "Show all fields"), |t| Some(t.columns.iter().map(|c| c.name.clone()).collect())))
+                            .child(set("fk", tr("Clés", "Keys"), tr("Montrer seulement les clés primaires et étrangères", "Show only primary and foreign keys"), |t| Some(t.columns.iter().filter(|c| model::is_key(t, &c.name)).map(|c| c.name.clone()).collect())))
+                            .child(set("fd", tr("Par défaut", "Default"), tr("Suivre l'option du diagramme", "Follow the diagram option"), |_| None).disabled(!own)),
+                    ),
+            )
+            .child(div().id("fields").flex_1().min_h_0().overflow_y_scroll().p_2().children(t.columns.iter().enumerate().map(|(i, c)| {
+                let (n, col) = (t.name.clone(), c.name.clone());
+                h_flex()
+                    .h(px(26.))
+                    .gap_2()
+                    .child(Checkbox::new(("f", i)).label(c.name.clone()).checked(shown.contains(&c.name)).on_click(cx.listener(move |t, _: &bool, _, cx| {
+                        t.m.toggle_field(&n, &col);
+                        t.resized(cx);
+                    })))
+                    .child(div().flex_1())
+                    .children(mark(t, &c.name, cx).map(|(m, color)| div().text_xs().text_color(color).child(m)))
+            })))
     }
 
     /// Un modèle enregistré suit chaque changement.
@@ -114,6 +208,14 @@ impl Diagram {
             });
         });
     }
+}
+
+/// Marque d'une clé, et sa couleur.
+fn mark(t: &TableDef, c: &str, cx: &App) -> Option<(&'static str, Hsla)> {
+    if t.primary_key.iter().any(|k| k == c) {
+        return Some(("PK", crate::colors::primary_key(cx)));
+    }
+    model::is_key(t, c).then(|| ("FK", crate::colors::foreign_key(cx)))
 }
 
 impl Page for Diagram {
@@ -154,7 +256,7 @@ impl Render for Diagram {
             .iter()
             .enumerate()
             .map(|(i, t)| {
-                let ((x, y), (w, _)) = (self.m.position(&t.name), model::size(t));
+                let ((x, y), (w, _)) = (self.m.position(&t.name), self.m.size(t));
                 let (x, y) = at(x, y);
                 let (n, n2) = (t.name.clone(), t.name.clone());
                 let on = self.selected.as_ref() == Some(&t.name);
@@ -171,9 +273,10 @@ impl Render for Diagram {
                     .overflow_hidden()
                     .text_size(px(12. * z))
                     .child(h_flex().h(px(HEAD * z)).px(px(8. * z)).bg(cx.theme().muted).font_semibold().child(div().truncate().child(t.name.clone())))
-                    .children(t.columns.iter().map(|c| {
-                        let mark = if t.primary_key.contains(&c.name) { "PK" } else if t.foreign_keys.iter().any(|f| f.columns.contains(&c.name)) { "FK" } else { "" };
-                        h_flex().h(px(ROW * z)).px(px(8. * z)).gap(px(4. * z)).child(div().w(px(18. * z)).text_size(px(9. * z)).text_color(cx.theme().primary).child(mark)).child(div().flex_1().truncate().child(c.name.clone())).child(div().text_color(cx.theme().muted_foreground).text_size(px(10. * z)).truncate().child(c.type_name.chars().take(24).collect::<String>()))
+                    .children(self.m.visible(t).into_iter().map(|c| {
+                        let mark = mark(t, &c.name, cx);
+                        let tint = crate::colors::type_color(c.kind, cx).unwrap_or(cx.theme().muted_foreground);
+                        h_flex().h(px(ROW * z)).px(px(8. * z)).gap(px(4. * z)).child(div().w(px(18. * z)).text_size(px(9. * z)).when_some(mark, |d, (m, c)| d.text_color(c).child(m))).child(div().flex_1().truncate().when(mark.is_some(), |d| d.font_semibold()).child(c.name.clone())).child(div().text_color(tint).text_size(px(10. * z)).truncate().child(c.type_name.chars().take(24).collect::<String>()))
                     }))
                     .on_mouse_down(MouseButton::Left, cx.listener(move |t, e: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
@@ -192,10 +295,13 @@ impl Render for Diagram {
             .collect();
         let zoom = |f: f32| {
             cx.listener(move |t: &mut Self, _: &ClickEvent, _, cx| {
-                t.zoom = (t.zoom * f).clamp(0.3, 2.);
+                let s = t.area.get().size;
+                t.zoom_at(f, (f32::from(s.width) / 2., f32::from(s.height) / 2.));
                 cx.notify();
             })
         };
+        let area = self.area.clone();
+        let panel = self.selected.as_ref().and_then(|s| self.m.tables.iter().find(|t| &t.name == s)).map(|t| self.fields(t, cx).into_any_element());
         v_flex()
             .size_full()
             .child(
@@ -208,6 +314,7 @@ impl Render for Diagram {
                     .child(Button::new("rt").small().ghost().label(tr("Retirer du modèle", "Remove from model")).disabled(self.selected.is_none()).on_click(cx.listener(|t, _, _, cx| {
                         if let Some(s) = t.selected.take() {
                             t.m.tables.retain(|x| x.name != s);
+                            t.m.fields.remove(&s);
                             t.keep(cx);
                         }
                         cx.notify();
@@ -216,12 +323,24 @@ impl Render for Diagram {
                         t.m.positions.clear();
                         t.m.arrange();
                         t.pan = (0., 0.);
+                        t.moved = false;
                         t.keep(cx);
                         cx.notify();
                     })))
                     .child(icon_btn("z-", I::ZoomOut, tr("Réduire", "Zoom out")).on_click(zoom(1. / 1.2)))
-                    .child(note(format!("{:.0} %", z * 100.), cx))
+                    .child(div().w(px(48.)).flex_none().text_center().child(note(format!("{:.0} %", z * 100.), cx)))
                     .child(icon_btn("z+", I::ZoomIn, tr("Agrandir", "Zoom in")).on_click(zoom(1.2)))
+                    .child(Checkbox::new("keys").label(tr("Masquer les champs secondaires", "Hide secondary fields")).checked(self.m.compact).on_click(cx.listener(|t, v: &bool, _, cx| {
+                        t.m.compact = *v;
+                        t.pan = (0., 0.);
+                        t.resized(cx);
+                    })))
+                    .when(!self.m.fields.is_empty(), |d| {
+                        d.child(icon_btn("forget", I::RotateCcw, tr("Oublier les champs choisis table par table", "Forget fields chosen table by table")).on_click(cx.listener(|t, _, _, cx| {
+                            t.m.fields.clear();
+                            t.resized(cx);
+                        })))
+                    })
                     .child(div().flex_1())
                     .child(Button::new("sv").small().label(if self.saved { tr("Modèle enregistré", "Model saved") } else { tr("Enregistrer comme modèle", "Save as model") }).disabled(self.saved).on_click(cx.listener(|t, _, w, cx| t.on(Cmd::Save, w, cx))))
                     .child(Button::new("sq").small().label(tr("SQL de création", "Creation SQL")).disabled(self.conn.is_empty()).on_click(cx.listener(|t, _, w, cx| {
@@ -245,12 +364,13 @@ impl Render for Diagram {
                         })
                     })),
             )
-            .child(
+            .child(h_flex().flex_1().min_h_0().w_full().items_stretch().child(
                 div()
                     .id("plan")
                     .relative()
                     .flex_1()
-                    .min_h_0()
+                    .min_w_0()
+                    .h_full()
                     .overflow_hidden()
                     .bg(cx.theme().muted.opacity(0.3))
                     .on_mouse_down(MouseButton::Left, cx.listener(|t, e: &MouseDownEvent, _, cx| {
@@ -262,7 +382,10 @@ impl Render for Diagram {
                         if let Some((n, from, x, y)) = &t.drag {
                             let (dx, dy) = (f32::from(e.position.x - from.x), f32::from(e.position.y - from.y));
                             match n {
-                                Some(n) => drop(t.m.positions.insert(n.clone(), ((x + dx / t.zoom).max(0.), (y + dy / t.zoom).max(0.)))),
+                                Some(n) => {
+                                    t.moved |= dx != 0. || dy != 0.;
+                                    t.m.positions.insert(n.clone(), ((x + dx / t.zoom).max(0.), (y + dy / t.zoom).max(0.)));
+                                }
                                 None => t.pan = (x + dx, y + dy),
                             }
                             cx.notify();
@@ -276,14 +399,16 @@ impl Render for Diagram {
                     .on_scroll(cx.listener(|t, e: &ScrollEvent, _, cx| {
                         let d = e.delta.pixel_delta(px(30.));
                         if e.modifiers.control {
-                            t.zoom = (t.zoom * if d.y > px(0.) { 1.1 } else { 1. / 1.1 }).clamp(0.3, 2.);
+                            let o = t.area.get().origin;
+                            let at = (f32::from(e.position.x - o.x), f32::from(e.position.y - o.y));
+                            t.zoom_at(1.1f32.powf((f32::from(d.y) / 30.).clamp(-1.5, 1.5)), at);
                         } else {
                             t.pan = (t.pan.0 + f32::from(d.x), t.pan.1 + f32::from(d.y));
                         }
                         cx.notify();
                     }))
                     .child(
-                        canvas(|_, _, _| {}, move |b, _, window, _| {
+                        canvas(move |b, _, _| area.set(b), move |b, _, window, _| {
                             for (l, on) in &links {
                                 let mut p = PathBuilder::stroke(px(if *on { 2. } else { 1.3 }));
                                 let q = |i: usize| point(b.origin.x + px(l[i].0), b.origin.y + px(l[i].1));
@@ -298,7 +423,7 @@ impl Render for Diagram {
                         .size_full(),
                     )
                     .children(tables),
-            )
+            ).children(panel))
     }
 }
 

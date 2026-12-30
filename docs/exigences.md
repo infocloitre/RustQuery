@@ -24,7 +24,7 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | AST-01 à 08 | 1, 2 | `core/builder.rs`, `app/builder.rs` | `data::assistant_execute` |
 | AST-09, 10 | 1, 2 | `core/pipeline.rs`, `app/pipeline.rs` | `data::assistant_execute` |
 | AST-11 | 5 | `core/ai.rs`, `app/tools/ai.rs` | `services::ollama_reel` avec un vrai modèle local ; `services::intelligence_artificielle` pour ce qui est envoyé |
-| DON-01 à 05, 07 à 10 | 1, 2 | `core/grid.rs`, `app/grid.rs`, `app/data.rs` | `data::grille_lire_corriger_annuler` |
+| DON-01 à 05, 07 à 10 | 1, 2 | `core/grid.rs`, `core/filter.rs`, `app/grid.rs`, `app/data.rs`, `app/links.rs` | `data::grille_lire_corriger_annuler`, unitaires de `filter` (condition libre et filtres de colonne, dans les deux sens) |
 | DON-06 | 1 | `app/docs.rs` | à la main |
 | DON-11 | 3 | `core/profile.rs` | `data::recherche_profil_suivi` |
 | STR-01 à 04 | 1, 3 | `core/design.rs`, `app/structure.rs` | unitaires, `tools::aligner_une_base` |
@@ -44,6 +44,6 @@ Chemins : `core/` = `crates/core/src/`, `app/` = `crates/app/src/`. Les tests no
 | SEC-01 | 1 | `core/secrets.rs` | `secrets::coffre_du_systeme`, sur le vrai coffre dans la CI Windows |
 | SEC-02, 03, 04 | 1 | `core/safety.rs`, `core/session.rs`, `core/grid.rs` | unitaires de `safety`, `drivers::transactions_et_lecture_seule` |
 | SEC-05 | 1 | `core/ai.rs` | `services::intelligence_artificielle` |
-| ERG-01 à 05 | 1 | `core/lib.rs`, `core/error.rs`, `app/cmd.rs`, `app/settings.rs` | à la main |
+| ERG-01 à 05 | 1 | `core/lib.rs`, `core/error.rs`, `app/cmd.rs`, `app/settings.rs`, `app/colors.rs` | à la main |
 
 Tous les écrans sont en plus ouverts un par un par `rustquery --tour` (`app/tour.rs`), dans la CI Windows contre SQL Server, avec un enregistrement et une ouverture de fichier par les fenêtres du système.

@@ -1,8 +1,10 @@
 //! Réglages : apparence, éditeur, raccourcis, IA, courriel, planificateur (ERG-01 à ERG-03).
 
 use crate::cmd::{self, COMMANDS};
+use crate::colors::{set_family, FAMILIES};
 use crate::prelude::*;
 use crate::state::save_settings;
+use gpui_component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use rustquery_core::ai::{self, Config, Provider};
 use rustquery_core::search::fold;
 use rustquery_core::scheduler::{self, Smtp};
@@ -29,6 +31,9 @@ struct Settings {
     from: Entity<InputState>,
     pass: Entity<InputState>,
     msg: Option<(String, bool)>,
+    /// Une couleur par famille de types.
+    colors: Vec<Entity<ColorPickerState>>,
+    _subs: Vec<Subscription>,
 }
 
 pub fn open(window: &mut Window, cx: &mut App) {
@@ -42,7 +47,16 @@ pub fn open(window: &mut Window, cx: &mut App) {
         let (h1, h2) = (has("ai"), has("smtp"));
         let kept = |on: bool| if on { tr("(déjà enregistré)", "(already saved)") } else { "" };
         let sec = |on: bool, w: &mut Window, cx: &mut App| cx.new(|cx| InputState::new(w, cx).masked(true).placeholder(kept(on)));
+        let colors: Vec<_> = FAMILIES.iter().map(|f| cx.new(|cx| ColorPickerState::new(window, cx).default_value(f.color(cx)))).collect();
+        let _subs = colors.iter().zip(&FAMILIES).map(|(c, f)| cx.subscribe_in(c, window, move |_: &mut Settings, _, e: &ColorPickerEvent, w, cx| {
+            let ColorPickerEvent::Change(c) = e;
+            let c = *c;
+            save_settings(cx, |s| set_family(f.id, c, s));
+            w.refresh();
+        })).collect();
         Settings {
+            colors,
+            _subs,
             tab: 0,
             size: text(set.editor_size.to_string(), "", window, cx),
             page: text(set.page_size.to_string(), "", window, cx),
@@ -118,6 +132,39 @@ impl Settings {
             }))
             .child(field(tr("Dossier de pg_dump, mysqldump…", "Folder of pg_dump, mysqldump…"), path_field("tools", &self.tools, false, true)))
             .child(note(tr("RustQuery n'envoie aucune mesure d'usage. Les mots de passe sont gardés dans le coffre de Windows.", "RustQuery sends no usage data. Passwords are kept in the Windows vault."), cx))
+    }
+
+    /// Couleurs des en-têtes de champ, par famille de types.
+    fn tints(&self, cx: &Context<Self>) -> gpui::Div {
+        let set = core(cx).set.clone();
+        let reset = |i: usize, t: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            let f = &FAMILIES[i];
+            save_settings(cx, |s| set_family(f.id, None, s));
+            let c = f.default(cx);
+            t.colors[i].update(cx, |p, cx| p.set_value(c, w, cx));
+        };
+        v_flex()
+            .gap_3()
+            .child(Checkbox::new("tc").label(tr("Colorer les en-têtes de champ selon leur type", "Colour column headers by type")).checked(set.color_types).on_click(|v: &bool, w, cx| {
+                let v = *v;
+                save_settings(cx, |s| s.color_types = v);
+                w.refresh();
+            }))
+            .children(FAMILIES.iter().enumerate().map(|(i, f)| {
+                h_flex()
+                    .h(px(30.))
+                    .gap_3()
+                    .child(ColorPicker::new(&self.colors[i]).small())
+                    .child(div().w(px(280.)).text_sm().font_semibold().text_color(f.color(cx)).child(f.label()))
+                    .when(set.type_colors.contains_key(f.id), |d| d.child(icon_btn(("rc", i), I::RotateCcw, tr("Rétablir", "Reset")).on_click(cx.listener(move |t, _, w, cx| {
+                        reset(i, t, w, cx);
+                        w.refresh();
+                    }))))
+            }))
+            .when(!set.type_colors.is_empty(), |d| d.child(h_flex().child(Button::new("rca").small().outline().label(tr("Rétablir toutes les couleurs", "Reset all colours")).on_click(cx.listener(move |t, _, w, cx| {
+                (0..FAMILIES.len()).for_each(|i| reset(i, t, w, cx));
+                w.refresh();
+            })))))
     }
 
     fn shortcuts(&self, cx: &Context<Self>) -> gpui::Div {
@@ -262,11 +309,12 @@ impl Settings {
 
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = [tr("Général", "General"), tr("Raccourcis", "Shortcuts"), tr("IA", "AI"), tr("Planificateur", "Scheduler")];
+        let tabs = [tr("Général", "General"), tr("Couleurs", "Colours"), tr("Raccourcis", "Shortcuts"), tr("IA", "AI"), tr("Planificateur", "Scheduler")];
         let body = match self.tab {
             0 => self.general(cx),
-            1 => self.shortcuts(cx),
-            2 => self.ai(cx),
+            1 => self.tints(cx),
+            2 => self.shortcuts(cx),
+            3 => self.ai(cx),
             _ => self.sched(cx),
         };
         v_flex()

@@ -20,11 +20,15 @@ pub struct Settings {
     /// Raccourcis modifiés : action, touches.
     pub keys: BTreeMap<String, String>,
     pub scheduler: bool,
+    /// Entêtes de colonne colorés selon le type du champ.
+    pub color_types: bool,
+    /// Couleurs changées : famille de types, `#rrggbb`.
+    pub type_colors: BTreeMap<String, String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { lang: "fr".into(), theme: "system".into(), editor_size: 13.0, page_size: 500, max_rows: 1_000_000, stop_on_error: true, keys: BTreeMap::new(), scheduler: true }
+        Settings { lang: "fr".into(), theme: "system".into(), editor_size: 13.0, page_size: 500, max_rows: 1_000_000, stop_on_error: true, keys: BTreeMap::new(), scheduler: true, color_types: true, type_colors: BTreeMap::new() }
     }
 }
 

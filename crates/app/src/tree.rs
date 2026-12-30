@@ -1,8 +1,10 @@
 //! Arbre des connexions et de leurs objets (ARB-01 à ARB-04).
 
+use crate::colors;
 use crate::prelude::*;
 use rustquery_core::search::fold;
 use gpui::{uniform_list, UniformListScrollHandle};
+use rustquery_core::config::Env;
 use rustquery_core::store::{Favorite, SavedQuery};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -181,7 +183,15 @@ impl Tree {
                 out.push(Line { key: format!("{key}:!"), node: Node::Info, depth: d, label: e.clone().into(), note: "".into(), icon: I::TriangleAlert, color: Some(cx.theme().danger), open: None });
             }
         };
-        out.push(Line { key: key.clone(), node: Node::Conn(k.id.clone()), depth, label: k.label().into(), note: if k.read_only { "🔒".into() } else { "".into() }, icon: if s.is_some() { I::PlugZap } else { I::Plug }, color: Some(conn_color(k, cx)), open: Some(open && (s.is_some() || self.loading.contains(&key) || self.errors.contains_key(&key))) });
+        // Une couleur choisie reste visible, atténuée tant que la connexion est fermée.
+        let plain = k.color.is_empty() && k.env == Env::None;
+        let tint = match (s.is_some(), plain) {
+            (true, true) => colors::online(cx),
+            (false, true) => cx.theme().muted_foreground,
+            (true, false) => conn_color(k, cx),
+            (false, false) => conn_color(k, cx).opacity(0.55),
+        };
+        out.push(Line { key: key.clone(), node: Node::Conn(k.id.clone()), depth, label: k.label().into(), note: if k.read_only { "🔒".into() } else { "".into() }, icon: if s.is_some() { I::PlugZap } else { I::Plug }, color: Some(tint), open: Some(open && (s.is_some() || self.loading.contains(&key) || self.errors.contains_key(&key))) });
         let hit = |s: &str| f.is_empty() || fold(s).contains(f);
         if open {
             let d = depth + 1;
@@ -197,26 +207,26 @@ impl Tree {
                     continue;
                 }
                 let open = self.open.contains(&key) || searching;
-                out.push(Line { key: key.clone(), node: Node::Favorites { conn: k.id.clone(), group: g.into() }, depth: d, label: if g.is_empty() { tr("Favoris", "Favourites").into() } else { g.to_string().into() }, note: list.len().to_string().into(), icon: if g.is_empty() { I::Star } else { I::FolderHeart }, color: None, open: Some(open) });
+                out.push(Line { key: key.clone(), node: Node::Favorites { conn: k.id.clone(), group: g.into() }, depth: d, label: if g.is_empty() { tr("Favoris", "Favourites").into() } else { g.to_string().into() }, note: list.len().to_string().into(), icon: if g.is_empty() { I::Star } else { I::FolderHeart }, color: Some(colors::favorite(cx)), open: Some(open) });
                 if open {
                     for x in list {
-                        out.push(Line { key: format!("{key}/{}/{}.{}", x.db, x.object.schema, x.object.name), node: Node::Object { conn: k.id.clone(), db: x.db.clone(), object: x.object.clone() }, depth: d + 1, label: x.object.name.clone().into(), note: x.db.clone().into(), icon: kind_icon(x.object.kind), color: None, open: None });
+                        out.push(Line { key: format!("{key}/{}/{}.{}", x.db, x.object.schema, x.object.name), node: Node::Object { conn: k.id.clone(), db: x.db.clone(), object: x.object.clone() }, depth: d + 1, label: x.object.name.clone().into(), note: x.db.clone().into(), icon: kind_icon(x.object.kind), color: Some(colors::object(x.object.kind, cx)), open: None });
                     }
                 }
             }
             if let Some(s) = s {
                 for db in self.dbs.get(&k.id).into_iter().flatten() {
-                    self.push_db(k, s, db, d, f, info, out);
+                    self.push_db(k, s, db, d, f, info, cx, out);
                 }
             }
             let mine: Vec<&SavedQuery> = self.queries.iter().filter(|q| q.conn_id == k.id && hit(&q.name)).collect();
             if !mine.is_empty() {
                 let key = format!("{key}/q");
                 let open = self.open.contains(&key) || searching;
-                out.push(Line { key, node: Node::Queries { conn: k.id.clone() }, depth: d, label: tr("Requêtes enregistrées", "Saved queries").into(), note: mine.len().to_string().into(), icon: I::FileCode, color: None, open: Some(open) });
+                out.push(Line { key, node: Node::Queries { conn: k.id.clone() }, depth: d, label: tr("Requêtes enregistrées", "Saved queries").into(), note: mine.len().to_string().into(), icon: I::FolderCode, color: Some(colors::query(cx)), open: Some(open) });
                 if open {
                     for q in mine {
-                        out.push(Line { key: format!("q:{}", q.id), node: Node::Query(q.clone()), depth: d + 1, label: q.name.clone().into(), note: q.db.clone().into(), icon: I::FileCode, color: None, open: None });
+                        out.push(Line { key: format!("q:{}", q.id), node: Node::Query(q.clone()), depth: d + 1, label: q.name.clone().into(), note: q.db.clone().into(), icon: I::FileCode, color: Some(colors::query(cx)), open: None });
                     }
                 }
             }
@@ -227,13 +237,16 @@ impl Tree {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn push_db(&self, k: &Connection, s: &Arc<Session>, db: &str, d: usize, f: &str, info: impl Fn(&str, usize, &mut Vec<Line>), out: &mut Vec<Line>) {
+    fn push_db(&self, k: &Connection, s: &Arc<Session>, db: &str, d: usize, f: &str, info: impl Fn(&str, usize, &mut Vec<Line>), cx: &App, out: &mut Vec<Line>) {
         let e = k.engine;
         let searching = !f.is_empty();
         let key = format!("d:{}:{db}", k.id);
         let start = out.len();
         let open = self.open.contains(&key) || searching;
-        out.push(Line { key: key.clone(), node: Node::Db { conn: k.id.clone(), db: db.into() }, depth: d, label: db.to_string().into(), note: "".into(), icon: I::Database, color: None, open: Some(open) });
+        // Couleur vive dès que le contenu a été lu, gris sinon.
+        let live = |on: bool| Some(if on { colors::opened(cx) } else { cx.theme().muted_foreground });
+        let read = s.cached_schemas(db).is_some() || [ObjectKind::Table, ObjectKind::Collection].iter().any(|k| s.cached_objects(db, "", *k).is_some());
+        out.push(Line { key: key.clone(), node: Node::Db { conn: k.id.clone(), db: db.into() }, depth: d, label: db.to_string().into(), note: "".into(), icon: I::Database, color: live(read), open: Some(open) });
         if open {
             info(&key, d + 1, out);
             let kinds = s.driver.caps().kinds;
@@ -247,10 +260,10 @@ impl Tree {
                     }
                     let key = format!("k:{}:{db}:{schema}:{kind:?}", k.id);
                     let open = self.open.contains(&key) || searching;
-                    out.push(Line { key: key.clone(), node: Node::Kind { conn: k.id.clone(), db: db.into(), schema: schema.into(), kind: *kind }, depth, label: kind.plural().into(), note: hits.len().to_string().into(), icon: I::Folder, color: None, open: Some(open) });
+                    out.push(Line { key: key.clone(), node: Node::Kind { conn: k.id.clone(), db: db.into(), schema: schema.into(), kind: *kind }, depth, label: kind.plural().into(), note: hits.len().to_string().into(), icon: kind_icon(*kind), color: Some(colors::object(*kind, cx)), open: Some(open) });
                     if open {
                         for o in hits {
-                            out.push(Line { key: format!("{key}:{}:{}", o.name, o.detail), node: Node::Object { conn: k.id.clone(), db: db.into(), object: (*o).clone() }, depth: depth + 1, label: o.name.clone().into(), note: if o.detail.is_empty() || *kind == ObjectKind::Table { "".into() } else { Str::from(o.detail.clone()) }, icon: kind_icon(*kind), color: None, open: None });
+                            out.push(Line { key: format!("{key}:{}:{}", o.name, o.detail), node: Node::Object { conn: k.id.clone(), db: db.into(), object: (*o).clone() }, depth: depth + 1, label: o.name.clone().into(), note: if o.detail.is_empty() || *kind == ObjectKind::Table { "".into() } else { Str::from(o.detail.clone()) }, icon: kind_icon(*kind), color: Some(colors::object(*kind, cx)), open: None });
                         }
                     }
                 }
@@ -260,7 +273,7 @@ impl Tree {
                     let key = format!("s:{}:{db}:{sc}", k.id);
                     let open = self.open.contains(&key) || searching;
                     let at = out.len();
-                    out.push(Line { key: key.clone(), node: Node::Schema { conn: k.id.clone(), db: db.into(), schema: sc.clone() }, depth: d + 1, label: sc.clone().into(), note: "".into(), icon: I::Box, color: None, open: Some(open) });
+                    out.push(Line { key: key.clone(), node: Node::Schema { conn: k.id.clone(), db: db.into(), schema: sc.clone() }, depth: d + 1, label: sc.clone().into(), note: "".into(), icon: I::Box, color: live(s.cached_objects(db, sc, ObjectKind::Table).is_some()), open: Some(open) });
                     if open {
                         info(&key, d + 2, out);
                         push_kinds(sc, d + 2, false, out);

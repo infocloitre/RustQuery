@@ -6,8 +6,10 @@ use crate::grid::{view_cell, Grid, GridEvent};
 use crate::prelude::*;
 use crate::workspace::open_page;
 use rustquery_core::driver::{Conn, Event};
+use rustquery_core::filter;
 use rustquery_core::grid::{self as g, Stmt, Val, View};
 use rustquery_core::result::ResultSet;
+use rustquery_core::store::SavedQuery;
 use tokio::sync::Mutex as AsyncMutex;
 
 type Shared = Arc<AsyncMutex<Option<Box<dyn Conn>>>>;
@@ -21,7 +23,14 @@ pub struct DataPage {
     def: Option<TableDef>,
     grid: Option<Entity<Grid>>,
     docs: Option<Entity<Docs>>,
+    /// Condition libre : elle montre aussi les filtres de colonne.
     condition: Entity<InputState>,
+    /// Dernière condition reportée dans les filtres de colonne, ou écrite depuis eux.
+    synced: String,
+    /// Part de la condition qu'aucun filtre de colonne ne porte.
+    rest: String,
+    /// Distingue un onglet ouvert déjà filtré de l'onglet ordinaire de la même table.
+    tag: String,
     /// Filtres posés à l'ouverture (navigation par clé étrangère).
     first: Vec<(String, String)>,
     sort: Option<(String, bool)>,
@@ -54,12 +63,28 @@ impl DataPage {
         let mongo = core(cx).conn(&conn).is_some_and(|c| c.engine == Engine::Mongo);
         let condition = text("", if mongo { tr("Filtre libre : { ville: \"Lyon\" }", "Free filter: { city: \"Lyon\" }") } else { tr("Condition libre : total > 100 AND ville = 'Lyon'", "Free condition: total > 100 AND city = 'Lyon'") }, window, cx);
         let _subs = vec![cx.subscribe_in(&condition, window, |t, _, e: &InputEvent, w, cx| {
-            if matches!(e, InputEvent::PressEnter { .. }) {
-                t.reset(w, cx);
+            match e {
+                InputEvent::PressEnter { .. } => {
+                    t.import(w, cx);
+                    t.reset(w, cx);
+                }
+                // Comme un filtre de colonne : quitter le champ applique ce qui a changé.
+                InputEvent::Change if t.grid.is_some() && t.def.is_some() && !t.synced.is_empty() && val(&t.condition, cx).is_empty() => {
+                    t.import(w, cx);
+                    t.reset(w, cx);
+                }
+                InputEvent::Blur if t.grid.is_some() && t.def.is_some() && val(&t.condition, cx) != t.synced => {
+                    t.import(w, cx);
+                    if t.stamp(cx) != t.last {
+                        t.reset(w, cx);
+                    }
+                }
+                _ => {}
             }
         })];
         let limit = core(cx).set.page_size;
-        let mut p = DataPage { conn, t, kind, session: None, line: Default::default(), def: None, grid: None, docs: None, condition, first, sort: None, offset: 0, limit, total: None, rows: 0, took: 0, loading: None, error: None, last: String::new(), form: false, fields: vec![], form_row: None, _form_subs: vec![], _subs };
+        let tag = if first.is_empty() { String::new() } else { format!("{first:?}") };
+        let mut p = DataPage { synced: String::new(), rest: String::new(), tag, conn, t, kind, session: None, line: Default::default(), def: None, grid: None, docs: None, condition, first, sort: None, offset: 0, limit, total: None, rows: 0, took: 0, loading: None, error: None, last: String::new(), form: false, fields: vec![], form_row: None, _form_subs: vec![], _subs };
         p.load(true, window, cx);
         p
     }
@@ -72,7 +97,70 @@ impl DataPage {
             c.cancel();
         }
         p.loading = None;
+        if let Some(c) = s.json["condition"].as_str().filter(|c| !c.is_empty()) {
+            set_val(&p.condition, c.to_string(), window, cx);
+            p.tag = crate::query::uuid();
+        }
         p
+    }
+
+    // ------------------------------------------------ condition libre et filtres de colonne
+
+    /// Filtres et condition en vigueur, pour savoir si une lecture est utile.
+    fn stamp(&self, cx: &App) -> String {
+        let v = self.view(cx);
+        format!("{:?}{}", v.filters, v.condition)
+    }
+
+    /// L'onglet ne montre plus ce qui l'a ouvert : un nouveau lien vers la même valeur aura le sien.
+    fn changed(&mut self) {
+        if !self.tag.is_empty() {
+            self.tag = crate::query::uuid();
+        }
+    }
+
+    /// Reporte la condition libre dans les filtres de colonne.
+    fn import(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(g), Some(def)) = (&self.grid, &self.def) else { return };
+        let cond = val(&self.condition, cx);
+        if cond == self.synced {
+            return;
+        }
+        let inputs: Vec<_> = g.read(cx).data(cx).filters.iter().map(|(n, i)| (n.clone(), i.clone())).collect();
+        let names: Vec<String> = inputs.iter().map(|x| x.0.clone()).collect();
+        let s = filter::split(self.engine(cx), def, &names, &cond);
+        for (n, i) in inputs {
+            let kind = def.column(&n).map(|c| c.kind).unwrap_or_default();
+            let new = s.filters.iter().find(|x| x.0 == n).map(|x| x.1.clone()).unwrap_or_default();
+            // Une saisie de même sens garde l'écriture de l'utilisateur.
+            if g::parse_filter(&n, &val(&i, cx), kind) != g::parse_filter(&n, &new, kind) {
+                set_val(&i, new, window, cx);
+            }
+        }
+        self.rest = s.rest;
+        self.synced = cond;
+        self.changed();
+    }
+
+    /// Montre les filtres de colonne dans la condition libre.
+    fn export(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(def) = &self.def else { return };
+        self.synced = filter::join(self.engine(cx), def, &self.view(cx).filters, &self.rest);
+        set_val(&self.condition, self.synced.clone(), window, cx);
+    }
+
+    /// Enregistre la table filtrée et triée comme une requête.
+    fn save_query(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let sql = filter::query(self.engine(cx), &self.view(cx), &val(&self.condition, cx));
+        let (conn, t) = (self.conn.clone(), self.t.clone());
+        ask_text(tr("Enregistrer le filtre comme requête", "Save filter as query"), tr("Nom de la requête", "Query name"), format!("{} · {}", t.name, short(&val(&self.condition, cx), 40)), window, cx, move |name, w, cx| {
+            let q = SavedQuery { id: crate::query::uuid(), conn_id: conn.clone(), db: t.db.clone(), schema: t.schema.clone(), name, sql: sql.clone() };
+            if let Err(e) = core(cx).store.save_query(&q) {
+                return show_error(tr("Enregistrement", "Save"), &e, w, cx);
+            }
+            crate::query::touch(cx);
+            toast(tr("Requête enregistrée, à retrouver dans l'arbre sous « Requêtes enregistrées »", "Query saved, find it in the tree under \"Saved queries\""), w, cx);
+        });
     }
 
     pub fn ready(&self) -> bool {
@@ -110,7 +198,9 @@ impl DataPage {
             None => self.first.clone(),
         };
         let kind = |c: &str| self.def.as_ref().and_then(|d| d.column(c)).map(|c| c.kind).unwrap_or_default();
-        View { table: self.t.clone(), filters: texts.iter().filter_map(|(c, s)| g::parse_filter(c, s, kind(c))).collect(), condition: val(&self.condition, cx), sort: self.sort.clone().into_iter().collect(), limit: self.limit, offset: self.offset }
+        // Les filtres de colonne partent en paramètres ; seul le reste est lu tel quel.
+        let condition = if self.grid.is_some() && self.def.is_some() { self.rest.clone() } else { val(&self.condition, cx) };
+        View { table: self.t.clone(), filters: texts.iter().filter_map(|(c, s)| g::parse_filter(c, s, kind(c))).collect(), condition, sort: self.sort.clone().into_iter().collect(), limit: self.limit, offset: self.offset }
     }
 
     /// Lit une page ; `count` recompte aussi les lignes.
@@ -172,6 +262,8 @@ impl DataPage {
         if self.t.db.is_empty() {
             self.t.db = s.default_db();
         }
+        // Noté dès le départ : après un refus du serveur, revenir au filtre d'avant doit relire.
+        self.last = self.stamp(cx);
         let line = self.line.clone();
         let (def, view, t, first) = (self.def.clone(), self.view(cx), self.t.clone(), self.first.clone());
         let st = stop.clone();
@@ -242,8 +334,14 @@ impl DataPage {
                         t.took = begun.elapsed().as_millis();
                         t.rows = set.len();
                         t.def = Some(def);
-                        t.last = format!("{:?}", view.filters);
+                        let opening = t.grid.is_none();
                         t.show(set, window, cx);
+                        if opening {
+                            // Filtre de départ ou condition d'un onglet rouvert : les deux champs disent la même chose.
+                            let tag = t.tag.clone();
+                            if t.view(cx).filters.is_empty() { t.import(window, cx) } else { t.export(window, cx) }
+                            (t.last, t.tag) = (t.stamp(cx), tag);
+                        }
                         // Une page incomplète donne le total sans rien demander.
                         if (t.rows as u64) < t.limit && (t.rows > 0 || t.offset == 0) {
                             t.total = Some(t.offset + t.rows as u64);
@@ -329,7 +427,9 @@ impl DataPage {
             }
             GridEvent::Filter => {
                 // Quitter un champ sans l'avoir changé ne relit rien.
-                if format!("{:?}", self.view(cx).filters) != self.last {
+                if self.stamp(cx) != self.last {
+                    self.export(window, cx);
+                    self.changed();
                     self.reset(window, cx);
                 }
             }
@@ -351,6 +451,7 @@ impl DataPage {
             }
             GridEvent::PickForeign { row, col } => self.pick_foreign(*row, *col, window, cx),
             GridEvent::FollowForeign { row, col } => self.follow(*row, *col, window, cx),
+            GridEvent::Linked { row } => self.linked(*row, window, cx),
             GridEvent::Profile { col } => self.profile(*col, window, cx),
         }
     }
@@ -359,6 +460,26 @@ impl DataPage {
         let name = self.grid.as_ref()?.read(cx).data(cx).columns.get(col)?.name.clone();
         let f = self.def.as_ref()?.foreign_keys.iter().find(|f| f.columns.contains(&name))?.clone();
         Some((f, name))
+    }
+
+    /// Table désignée par une clé étrangère. MySQL y met le nom d'une autre base, s'il y a lieu.
+    fn target(&self, f: &ForeignKey, cx: &App) -> TableRef {
+        if self.engine(cx) == Engine::MySql && !f.ref_schema.is_empty() {
+            return TableRef::new(&f.ref_schema, "", &f.ref_table);
+        }
+        TableRef::new(&self.t.db, &f.ref_schema, &f.ref_table)
+    }
+
+    /// Montre les lignes des autres tables qui désignent celle-ci.
+    fn linked(&mut self, row: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(s), Some(g)) = (self.session.clone(), &self.grid) else { return };
+        let d = g.read(cx).data(cx);
+        let values = d.columns.iter().enumerate().filter_map(|(i, c)| match d.shown_value(row, i) {
+            Some(Val::Set(v)) if !v.is_null() => Some((c.name.clone(), v.str())),
+            _ => None,
+        }).collect();
+        let (c, t) = (self.conn.clone(), self.t.clone());
+        window.defer(cx, move |w, cx| crate::links::open(&c, s, t, values, w, cx));
     }
 
     fn follow(&mut self, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -372,14 +493,14 @@ impl DataPage {
                 _ => return warn(tr("Cette ligne n'est liée à aucune autre", "This row is not linked to another one"), window, cx),
             }
         }
-        let (c, t) = (self.conn.clone(), TableRef::new(&self.t.db, &f.ref_schema, &f.ref_table));
+        let (c, t) = (self.conn.clone(), self.target(&f, cx));
         window.defer(cx, move |w, cx| drop(open(&c, t, ObjectKind::Table, first, w, cx)));
     }
 
     fn pick_foreign(&mut self, row: usize, col: usize, window: &mut Window, cx: &mut Context<Self>) {
         let (Some((f, name)), Some(s), Some(g)) = (self.foreign(col, cx), self.session.clone(), self.grid.clone()) else { return warn(tr("Cette colonne n'a pas de clé étrangère", "This column has no foreign key"), window, cx) };
         let k = f.columns.iter().position(|c| *c == name).unwrap_or(0);
-        let t = TableRef::new(&self.t.db, &f.ref_schema, &f.ref_table);
+        let t = self.target(&f, cx);
         let v = cx.new(|cx| Picker::new(s, t, f.ref_columns[k].clone(), g, row, col, window, cx));
         let title: Str = format!("{} → {}", name, f.ref_table).into();
         dialog(window, cx, move |d, _, _| d.title(title.clone()).w(px(560.)).child(v.clone()));
@@ -602,6 +723,7 @@ impl DataPage {
                 }
             }))))
             .child(div().flex_1().min_w(px(180.)).child(Input::new(&self.condition).small().cleanable(true)))
+            .child(icon_btn("saveq", I::BookmarkPlus, tr("Enregistrer ce filtre comme requête", "Save this filter as a query")).disabled(val(&self.condition, cx).trim().is_empty()).on_click(cx.listener(|t, _, w, cx| t.save_query(w, cx))))
             .when_some(self.docs.as_ref(), |d, x| d.child(Docs::switch(x, cx)))
             .child(icon_btn("find", I::Search, tr("Rechercher et remplacer", "Find and replace")).on_click(cx.listener(|t, _, w, cx| t.on(Cmd::Find, w, cx))))
             .when_some(g, |d, g| d.child(icon_btn("cols", I::Columns3Cog, tr("Colonnes", "Columns")).dropdown_menu(move |m, _, cx| Grid::columns_menu(&g, m, cx))))
@@ -675,8 +797,22 @@ impl DataPage {
     }
 }
 
+/// Début d'un texte sur une ligne.
+fn short(s: &str, n: usize) -> String {
+    let mut c = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((i, _)) = c.char_indices().nth(n) {
+        c.truncate(i);
+        c.push('…');
+    }
+    c
+}
+
 impl Page for DataPage {
-    fn title(&self, _: &App) -> Str {
+    fn title(&self, cx: &App) -> Str {
+        let c = val(&self.condition, cx);
+        if !self.tag.is_empty() && !c.is_empty() {
+            return format!("{} · {}", self.t.name, short(&c, 28)).into();
+        }
         self.t.name.clone().into()
     }
     fn icon(&self) -> I {
@@ -691,12 +827,12 @@ impl Page for DataPage {
     fn dirty(&self, cx: &App) -> bool {
         self.pending(cx) > 0
     }
-    fn saved(&self, _: &App) -> Option<Saved> {
-        Some(Saved { kind: "data".into(), conn: self.conn.clone(), db: self.t.db.clone(), schema: self.t.schema.clone(), name: self.t.name.clone(), json: serde_json::json!({ "kind": self.kind }), ..Default::default() })
+    fn saved(&self, cx: &App) -> Option<Saved> {
+        Some(Saved { kind: "data".into(), conn: self.conn.clone(), db: self.t.db.clone(), schema: self.t.schema.clone(), name: self.t.name.clone(), json: serde_json::json!({ "kind": self.kind, "condition": val(&self.condition, cx) }), ..Default::default() })
     }
     fn key(&self) -> String {
-        // Une vue filtrée par une clé étrangère garde son propre onglet.
-        format!("data:{}:{}:{}:{}:{:?}", self.conn, self.t.db, self.t.schema, self.t.name, self.first)
+        // Une table ouverte filtrée garde son propre onglet.
+        format!("data:{}:{}:{}:{}:{}", self.conn, self.t.db, self.t.schema, self.t.name, self.tag)
     }
     fn status(&self, _: &App) -> Vec<Str> {
         let mut v: Vec<Str> = vec![];

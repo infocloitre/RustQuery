@@ -14,24 +14,51 @@ pub struct Model {
     pub tables: Vec<TableDef>,
     /// Place de chaque table sur le plan.
     pub positions: BTreeMap<String, (f32, f32)>,
+    /// Cache les champs secondaires : seules les clés restent dessinées.
+    pub compact: bool,
+    /// Champs choisis à la main, par table. Ce choix passe avant `compact`.
+    pub fields: BTreeMap<String, Vec<String>>,
 }
 
 impl Default for Model {
     fn default() -> Self {
-        Model { id: uuid::Uuid::new_v4().to_string(), name: String::new(), engine: Engine::Postgres, schema: "public".into(), tables: vec![], positions: Default::default() }
+        Model { id: uuid::Uuid::new_v4().to_string(), name: String::new(), engine: Engine::Postgres, schema: "public".into(), tables: vec![], positions: Default::default(), compact: false, fields: Default::default() }
     }
 }
 
 pub const ROW: f32 = 20.0;
 pub const HEAD: f32 = 28.0;
 
-/// Taille d'une table dessinée.
-pub fn size(t: &TableDef) -> (f32, f32) {
-    let w = t.columns.iter().map(|c| c.name.chars().count() + c.type_name.chars().count().min(24) + 5).max().unwrap_or(0).max(t.name.chars().count() + 4);
-    ((w as f32 * 7.0 + 24.0).clamp(150.0, 420.0), HEAD + ROW * t.columns.len() as f32 + 6.0)
+/// Colonne d'une clé primaire ou étrangère.
+pub fn is_key(t: &TableDef, c: &str) -> bool {
+    t.primary_key.iter().any(|k| k == c) || t.foreign_keys.iter().any(|f| f.columns.iter().any(|k| k == c))
 }
 
 impl Model {
+    /// Champs dessinés d'une table.
+    pub fn visible<'a>(&self, t: &'a TableDef) -> Vec<&'a ColumnDef> {
+        let chosen = self.fields.get(&t.name);
+        t.columns.iter().filter(|c| chosen.map_or(!self.compact || is_key(t, &c.name), |f| f.contains(&c.name))).collect()
+    }
+
+    /// Montre ou cache un champ d'une table.
+    pub fn toggle_field(&mut self, table: &str, column: &str) {
+        let Some(t) = self.tables.iter().find(|t| t.name == table) else { return };
+        let mut v: Vec<String> = self.visible(t).into_iter().map(|c| c.name.clone()).collect();
+        match v.iter().position(|c| c == column) {
+            Some(i) => drop(v.remove(i)),
+            None => v.push(column.into()),
+        }
+        self.fields.insert(table.into(), v);
+    }
+
+    /// Taille d'une table dessinée.
+    pub fn size(&self, t: &TableDef) -> (f32, f32) {
+        let v = self.visible(t);
+        let w = v.iter().map(|c| c.name.chars().count() + c.type_name.chars().count().min(24) + 5).max().unwrap_or(0).max(t.name.chars().count() + 4);
+        ((w as f32 * 7.0 + 24.0).clamp(150.0, 420.0), HEAD + ROW * v.len() as f32 + 6.0)
+    }
+
     pub fn from_tables(name: &str, engine: Engine, schema: &str, tables: Vec<TableDef>) -> Model {
         let mut m = Model { name: name.into(), engine, schema: schema.into(), tables, ..Default::default() };
         m.arrange();
@@ -72,7 +99,7 @@ impl Model {
             let mut top = 0.0;
             for i in c {
                 y[*i] = top;
-                top += size(&self.tables[*i]).1 + 40.0;
+                top += self.size(&self.tables[*i]).1 + 40.0;
             }
         };
         cols.iter().for_each(|c| stack(c, &mut y));
@@ -95,7 +122,7 @@ impl Model {
         for c in &cols {
             let (mut top, mut wide) = (40.0, 0f32);
             for i in c {
-                let (w, h) = size(&self.tables[*i]);
+                let (w, h) = self.size(&self.tables[*i]);
                 if top > 40.0 && top + h > 1800.0 {
                     x += wide + 60.0;
                     top = 40.0;
@@ -111,7 +138,7 @@ impl Model {
         let width = x.max(1200.0);
         let (mut px, mut py, mut row) = (40.0, bottom + 40.0f32.min(bottom + 40.0), 0f32);
         for i in alone {
-            let (w, h) = size(&self.tables[i]);
+            let (w, h) = self.size(&self.tables[i]);
             if px > 40.0 && px + w > width {
                 px = 40.0;
                 py += row + 40.0;
@@ -130,7 +157,7 @@ impl Model {
     /// Étendue du dessin.
     pub fn extent(&self) -> (f32, f32) {
         self.tables.iter().fold((200.0, 120.0), |(w, h), t| {
-            let ((x, y), (tw, th)) = (self.position(&t.name), size(t));
+            let ((x, y), (tw, th)) = (self.position(&t.name), self.size(t));
             (w.max(x + tw + 40.0), h.max(y + th + 40.0))
         })
     }
@@ -138,9 +165,10 @@ impl Model {
     /// Tracé d'un lien : départ, coude, arrivée.
     pub fn link(&self, t: &TableDef, f: &ForeignKey) -> Option<[(f32, f32); 4]> {
         let r = self.tables.iter().find(|x| x.name == f.ref_table)?;
-        let row = |t: &TableDef, c: Option<&String>| HEAD + ROW * (c.and_then(|c| t.columns.iter().position(|x| &x.name == c)).unwrap_or(0) as f32 + 0.5);
+        // Un champ caché : le lien part du titre de la table.
+        let row = |t: &TableDef, c: Option<&String>| c.and_then(|c| self.visible(t).iter().position(|x| &x.name == c)).map_or(HEAD * 0.5, |i| HEAD + ROW * (i as f32 + 0.5));
         let ((ax, ay), (bx, by)) = (self.position(&t.name), self.position(&r.name));
-        let (aw, bw) = (size(t).0, size(r).0);
+        let (aw, bw) = (self.size(t).0, self.size(r).0);
         let (y1, y2) = (ay + row(t, f.columns.first()), by + row(r, f.ref_columns.first()));
         let (x1, x2, m1, m2) = if ax > bx + bw { (ax, bx + bw, -1.0, 1.0) } else if ax + aw < bx { (ax + aw, bx, 1.0, -1.0) } else { (ax + aw, bx + bw, 1.0, 1.0) };
         let gap = 24.0;
@@ -167,9 +195,9 @@ impl Model {
             }
         }
         for t in &self.tables {
-            let ((x, y), (w, h)) = (self.position(&t.name), size(t));
+            let ((x, y), (w, h)) = (self.position(&t.name), self.size(t));
             s += &format!("<g><rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" rx=\"6\" fill=\"#ffffff\" stroke=\"#94a3b8\"/><path d=\"M{x} {} v-{} a6 6 0 0 1 6 -6 h{} a6 6 0 0 1 6 6 v{} z\" fill=\"#1e3a5f\"/><text x=\"{}\" y=\"{}\" fill=\"#ffffff\" font-weight=\"bold\">{}</text>", y + HEAD, HEAD - 6.0, w - 12.0, HEAD - 6.0, x + 10.0, y + 18.0, esc(&t.name));
-            for (i, c) in t.columns.iter().enumerate() {
+            for (i, c) in self.visible(t).into_iter().enumerate() {
                 let cy = y + HEAD + ROW * i as f32 + 14.0;
                 let pk = t.primary_key.contains(&c.name);
                 let fk = t.foreign_keys.iter().any(|f| f.columns.contains(&c.name));
@@ -433,6 +461,16 @@ COMMENT ON COLUMN clients.nom IS 'Raison sociale';";
         assert_eq!(m.tables[1].foreign_keys[0].ref_columns, ["id"]);
         assert_eq!(m.tables[1].foreign_keys[0].on_delete, "CASCADE");
         assert!(m.position("commandes").0 > m.position("clients").0);
+        let mut k = m.clone();
+        k.compact = true;
+        let t = m.tables[1].clone();
+        let names = |m: &Model| m.visible(&t).iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        assert_eq!((names(&m).len(), names(&k)), (3, vec!["id".to_string(), "client_id".into()]));
+        k.toggle_field("commandes", "montant");
+        k.toggle_field("commandes", "client_id");
+        assert_eq!(names(&k), ["id", "montant"]);
+        assert!(k.svg().contains("montant") && !k.svg().contains("client_id"));
+        assert_eq!(k.link(&t, &t.foreign_keys[0]).unwrap()[0].1, k.position("commandes").1 + HEAD * 0.5);
         let d = tempfile::tempdir().unwrap();
         for x in ["svg", "png", "pdf"] {
             let p = d.path().join(format!("a.{x}"));

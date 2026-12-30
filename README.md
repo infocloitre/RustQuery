@@ -9,7 +9,7 @@ Moteurs : PostgreSQL 13+, MySQL 8.0+, SQL Server 2019+, MongoDB 4.4+.
 - **Connexions** : TLS, tunnel SSH, compte Windows, Kerberos, LDAP, Microsoft Entra ID (jamais essayé avec un vrai compte), groupes, environnements ; lecture seule par défaut en production.
 - **Requêtes** : complétion avec jointures, erreurs pendant la frappe, paramètres `:nom`, plan d'exécution en arbre, historique, console.
 - **Assistant** : construire une requête, un `find` ou un pipeline MongoDB sans écrire de code.
-- **Données** : grille modifiable, avec le SQL affiché avant chaque écriture ; documents en grille, arbre ou JSON.
+- **Données** : grille modifiable, avec le SQL affiché avant chaque écriture ; filtres de colonne et condition libre liés, à enregistrer comme requête ; passage d'une clé aux lignes liées ; documents en grille, arbre ou JSON.
 - **Structure** : tables, vues, procédures, utilisateurs, diagrammes, dictionnaire de données, modèles.
 - **Échanges** : import et export CSV, JSON, SQL, Excel, XML et Parquet ; transfert entre moteurs ; comparaison de structure et de données ; sauvegardes et tâches planifiées.
 - **Administration** : surveillance des sessions, données de test, masquage, débogueur PL/pgSQL.

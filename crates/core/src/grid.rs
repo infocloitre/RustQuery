@@ -58,7 +58,7 @@ pub fn parse_filter(column: &str, text: &str, kind: Kind) -> Option<Filter> {
     f(if exact { Op::Eq } else { Op::Contains }, vec![t.trim_matches('*')])
 }
 
-fn like(v: &str) -> String {
+pub(crate) fn like(v: &str) -> String {
     v.replace('!', "!!").replace('%', "!%").replace('_', "!_")
 }
 
@@ -119,37 +119,35 @@ fn condition(b: &mut SqlBuf, def: &TableDef, f: &Filter) {
     }
 }
 
-fn mongo_filter(def: &TableDef, v: &View) -> Result<String> {
+/// Condition MongoDB d'un champ, sans son nom. Une valeur saisie devient une valeur BSON, jamais du code.
+pub(crate) fn mongo_clause(def: &TableDef, f: &Filter) -> String {
     use crate::builder::{js, mongo_value};
-    let mut parts = vec![];
-    for f in &v.filters {
-        let ty = def.column(&f.column).map(|c| c.type_name.clone()).unwrap_or_default();
-        let val = |i: usize| mongo_value(&ty, f.values.get(i).map(|s| s.as_str()).unwrap_or(""));
-        let list = || f.values.iter().map(|x| mongo_value(&ty, x)).collect::<Vec<_>>().join(", ");
-        let rx = |a: &str, b: &str| js(&serde_json::json!({ "$regex": format!("{a}{}{b}", regex::escape(&f.values[0])), "$options": "i" }));
-        let k = serde_json::Value::String(f.column.clone());
-        // Une valeur saisie devient une valeur BSON, jamais du code.
-        let safe = |s: String| if matches!(mongo_lang::parse_value(&s), bson::Bson::String(_)) && !s.starts_with('"') { serde_json::Value::String(s).to_string() } else { s };
-        let list = || if f.values.is_empty() { String::new() } else { list() };
-        let c = match f.op {
-            Op::Null => "null".into(),
-            Op::NotNull => "{$ne: null}".into(),
-            Op::Contains => rx("", ""),
-            Op::NotContains => format!("{{$not: {}}}", rx("", "")),
-            Op::Starts => rx("^", ""),
-            Op::Ends => rx("", "$"),
-            Op::Between => format!("{{$gte: {}, $lte: {}}}", safe(val(0)), safe(val(1))),
-            Op::In => format!("{{$in: [{}]}}", list()),
-            Op::NotIn => format!("{{$nin: [{}]}}", list()),
-            Op::Eq => format!("{{$eq: {}}}", safe(val(0))),
-            Op::Ne => format!("{{$ne: {}}}", safe(val(0))),
-            Op::Lt => format!("{{$lt: {}}}", safe(val(0))),
-            Op::Le => format!("{{$lte: {}}}", safe(val(0))),
-            Op::Gt => format!("{{$gt: {}}}", safe(val(0))),
-            Op::Ge => format!("{{$gte: {}}}", safe(val(0))),
-        };
-        parts.push(format!("{{{k}: {c}}}"));
+    let ty = def.column(&f.column).map(|c| c.type_name.clone()).unwrap_or_default();
+    let val = |i: usize| mongo_value(&ty, f.values.get(i).map(|s| s.as_str()).unwrap_or(""));
+    let list = || f.values.iter().map(|x| mongo_value(&ty, x)).collect::<Vec<_>>().join(", ");
+    let rx = |a: &str, b: &str| js(&serde_json::json!({ "$regex": format!("{a}{}{b}", regex::escape(&f.values[0])), "$options": "i" }));
+    let safe = |s: String| if matches!(mongo_lang::parse_value(&s), bson::Bson::String(_)) && !s.starts_with('"') { serde_json::Value::String(s).to_string() } else { s };
+    match f.op {
+        Op::Null => "null".into(),
+        Op::NotNull => "{$ne: null}".into(),
+        Op::Contains => rx("", ""),
+        Op::NotContains => format!("{{$not: {}}}", rx("", "")),
+        Op::Starts => rx("^", ""),
+        Op::Ends => rx("", "$"),
+        Op::Between => format!("{{$gte: {}, $lte: {}}}", safe(val(0)), safe(val(1))),
+        Op::In => format!("{{$in: [{}]}}", list()),
+        Op::NotIn => format!("{{$nin: [{}]}}", list()),
+        Op::Eq => format!("{{$eq: {}}}", safe(val(0))),
+        Op::Ne => format!("{{$ne: {}}}", safe(val(0))),
+        Op::Lt => format!("{{$lt: {}}}", safe(val(0))),
+        Op::Le => format!("{{$lte: {}}}", safe(val(0))),
+        Op::Gt => format!("{{$gt: {}}}", safe(val(0))),
+        Op::Ge => format!("{{$gte: {}}}", safe(val(0))),
     }
+}
+
+fn mongo_filter(def: &TableDef, v: &View) -> Result<String> {
+    let mut parts: Vec<String> = v.filters.iter().map(|f| format!("{{{}: {}}}", serde_json::Value::String(f.column.clone()), mongo_clause(def, f))).collect();
     if !v.condition.trim().is_empty() {
         mongo_lang::parse_document(&v.condition)?;
         parts.push(v.condition.trim().to_string());

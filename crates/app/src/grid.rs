@@ -1,5 +1,6 @@
 //! Grille de résultat : tri, colonnes masquées ou figées, copie, recherche, saisie en attente.
 
+use crate::colors;
 use crate::prelude::*;
 use gpui::Div;
 use gpui_component::table::{Column as Col, ColumnFixed, ColumnSort, DataTable, TableDelegate, TableEvent, TableState};
@@ -33,6 +34,8 @@ pub enum GridEvent {
     View { row: usize, col: usize },
     PickForeign { row: usize, col: usize },
     FollowForeign { row: usize, col: usize },
+    /// Lignes des autres tables qui désignent celle-ci.
+    Linked { row: usize },
     Profile { col: usize },
 }
 
@@ -54,6 +57,9 @@ pub struct Data {
     pub edits: BTreeMap<usize, RowEdit>,
     pub inserts: Vec<BTreeMap<usize, Val>>,
     pub editing: Option<Editing>,
+    /// Colonnes des clés primaire et étrangères.
+    pk: HashSet<usize>,
+    fk: HashSet<usize>,
     input: Option<(usize, usize, Entity<InputState>)>,
     pub filters: HashMap<String, Entity<InputState>>,
     /// Cellules à signaler (comparaison de résultats, recherche).
@@ -187,14 +193,21 @@ impl Data {
             }
         }
     }
+    /// Repère les colonnes de clé, une fois pour toutes les cellules.
+    fn mark_keys(&mut self) {
+        let Some(e) = &self.editing else { return };
+        let at = |f: &dyn Fn(&String) -> bool| self.columns.iter().enumerate().filter(|(_, c)| f(&c.name)).map(|(i, _)| i).collect();
+        let (pk, fk) = (at(&|n| e.def.primary_key.contains(n)), at(&|n| e.def.foreign_keys.iter().any(|k| k.columns.contains(n))));
+        (self.pk, self.fk) = (pk, fk);
+    }
     fn width(&self, col: usize) -> Pixels {
         if let Some(w) = self.widths.get(&col) {
             return *w;
         }
         let c = &self.columns[col];
         let data = self.cache.get(&0).map(|b| b.iter().take(40).filter_map(|r| r.get(col)).map(|v| v.preview(50).chars().count()).max().unwrap_or(0)).unwrap_or(8);
-        let key = self.editing.as_ref().is_some_and(|e| e.def.primary_key.contains(&c.name));
-        let head = c.name.chars().count() + if self.server_sort { c.type_name.chars().count().min(18) + 1 } else { 0 } + if key { 3 } else { 0 } + 3;
+        let keys = self.pk.contains(&col) as usize + self.fk.contains(&col) as usize;
+        let head = c.name.chars().count() + if self.server_sort { c.type_name.chars().count().min(18) + 1 } else { 0 } + keys * 3 + 3;
         px((data.max(head) as f32 * 7.6 + 18.).clamp(70., 380.))
     }
 }
@@ -261,14 +274,22 @@ impl TableDelegate for Data {
         self.shown.insert(b.min(self.shown.len()), c);
     }
     fn render_th(&mut self, ix: usize, _: &mut Window, cx: &mut Context<St>) -> impl IntoElement {
-        let c = &self.columns[self.shown[ix]];
-        let key = self.editing.as_ref().is_some_and(|e| e.def.primary_key.contains(&c.name));
+        let i = self.shown[ix];
+        let c = &self.columns[i];
+        let tint = colors::type_color(c.kind, cx);
+        let mark = |id: &'static str, icon: I, color: Hsla, tip: &'static str| div().id((id, ix)).flex_shrink_0().tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx)).child(Icon::new(icon).xsmall().text_color(color));
         v_flex()
             .w_full()
             .min_w_0()
             .gap_0p5()
-            .child(h_flex().gap_1().min_w_0().when(key, |d| d.child(Icon::new(I::KeyRound).xsmall().text_color(cx.theme().warning))).child(div().truncate().font_semibold().child(c.name.clone())).when(self.server_sort, |d| d.child(div().truncate().text_xs().text_color(cx.theme().muted_foreground).child(c.type_name.clone()))))
+            .child(h_flex().gap_1().min_w_0().when(self.pk.contains(&i), |d| d.child(mark("pk", I::KeyRound, colors::primary_key(cx), tr("Clé primaire", "Primary key")))).when(self.fk.contains(&i), |d| d.child(mark("fk", I::Link, colors::foreign_key(cx), tr("Clé étrangère", "Foreign key")))).child(div().truncate().font_semibold().when_some(tint, |d, c| d.text_color(c)).child(c.name.clone())).when(self.server_sort, |d| d.child(div().truncate().text_xs().text_color(cx.theme().muted_foreground).child(c.type_name.clone()))))
             .when_some(self.filters.get(&c.name), |d, f| d.child(div().id(("filter", ix)).on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(|_, _, cx| cx.stop_propagation()).child(Input::new(f).xsmall().cleanable(true))))
+    }
+    fn th_bg(&self, ix: usize, cx: &App) -> Option<gpui::Background> {
+        let i = *self.shown.get(ix)?;
+        // Une clé se détache par un fond plus soutenu.
+        let key = if self.pk.contains(&i) { Some(colors::primary_key(cx)) } else if self.fk.contains(&i) { Some(colors::foreign_key(cx)) } else { None };
+        key.map(|c| c.opacity(0.22)).or_else(|| colors::type_color(self.columns[i].kind, cx).map(|c| c.opacity(0.1))).map(Into::into)
     }
     fn render_tr(&mut self, row: usize, _: &mut Window, cx: &mut Context<St>) -> gpui::Stateful<Div> {
         let c = if self.deleted(row) {
@@ -302,7 +323,51 @@ impl TableDelegate for Data {
         };
         let edited = row < self.base() && self.edits.get(&self.src(row)).is_some_and(|e| e.set.contains_key(&col));
         let mark = self.marks.contains(&(row, col));
-        el.w_full().when(self.columns[col].kind.numeric(), |d| d.text_right()).when(self.deleted(row), |d| d.line_through()).when(edited || mark, |d| d.bg(cx.theme().warning.opacity(0.25)).rounded_sm().px_1()).into_any_element()
+        let (pk, fk) = (self.pk.contains(&col), self.fk.contains(&col));
+        let el = el.w_full().when(self.columns[col].kind.numeric(), |d| d.text_right()).when(self.deleted(row), |d| d.line_through()).when(edited || mark, |d| d.bg(cx.theme().warning.opacity(0.25)).rounded_sm().px_1());
+        let filled = matches!(self.shown_value(row, col), Some(Val::Set(ref v)) if !v.is_null());
+        if !(pk || fk) || !filled {
+            return el.into_any_element();
+        }
+        // Au survol d'une clé, un bouton mène aux lignes liées.
+        let go = |id: &'static str, icon: I, tip: &'static str, e: fn(usize, usize) -> GridEvent| {
+            let g = self.grid.clone();
+            div()
+                .id((id, row * 4096 + ix))
+                .p_0p5()
+                .rounded_sm()
+                .cursor_pointer()
+                .hover(|d| d.bg(cx.theme().secondary_hover))
+                .tooltip(move |w, cx| gpui_component::tooltip::Tooltip::new(tip).build(w, cx))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(move |_, window, cx| {
+                    cx.stop_propagation();
+                    let g = g.clone();
+                    window.defer(cx, move |_, cx| drop(g.update(cx, |_, cx| cx.emit(e(row, col)))));
+                })
+                .child(Icon::new(icon).xsmall())
+        };
+        let name = Str::from(format!("key-{row}-{ix}"));
+        let left = self.columns[col].kind.numeric();
+        div()
+            .group(name.clone())
+            .relative()
+            .w_full()
+            .child(el.when(fk, |d| d.text_color(colors::foreign_key(cx))).when(pk, |d| d.font_semibold()))
+            .child(
+                h_flex()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .map(|d| if left { d.left_0() } else { d.right_0() })
+                    .bg(cx.theme().secondary)
+                    .rounded_sm()
+                    .invisible()
+                    .group_hover(name, |d| d.visible())
+                    .when(fk, |d| d.child(go("follow", I::ArrowUpRight, tr("Ouvrir la ligne liée dans un nouvel onglet", "Open the linked row in a new tab"), |row, col| GridEvent::FollowForeign { row, col })))
+                    .when(pk, |d| d.child(go("linked", I::Network, tr("Voir cette valeur dans les tables liées", "Show this value in linked tables"), |row, _| GridEvent::Linked { row }))),
+            )
+            .into_any_element()
     }
     fn visible_rows_changed(&mut self, r: Range<usize>, window: &mut Window, cx: &mut Context<St>) {
         let n = self.base();
@@ -348,7 +413,7 @@ impl EventEmitter<GridEvent> for Grid {}
 impl Grid {
     pub fn new(engine: Engine, set: Arc<ResultSet>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let columns = set.columns();
-        let d = Data { engine, shown: (0..columns.len()).collect(), columns, set, frozen: HashSet::new(), widths: HashMap::new(), sort: None, perm: None, server_sort: false, cache: HashMap::new(), asked: HashSet::new(), grid: cx.entity().downgrade(), edits: BTreeMap::new(), inserts: vec![], editing: None, input: None, filters: HashMap::new(), marks: HashSet::new(), table: "table".into() };
+        let d = Data { engine, shown: (0..columns.len()).collect(), columns, set, frozen: HashSet::new(), widths: HashMap::new(), sort: None, perm: None, server_sort: false, cache: HashMap::new(), asked: HashSet::new(), grid: cx.entity().downgrade(), edits: BTreeMap::new(), inserts: vec![], editing: None, pk: HashSet::new(), fk: HashSet::new(), input: None, filters: HashMap::new(), marks: HashSet::new(), table: "table".into() };
         let table = cx.new(|cx| {
             let mut s = TableState::new(d, window, cx).cell_selectable(true).col_movable(true).sortable(true);
             // Le premier bloc donne la largeur des colonnes.
@@ -380,6 +445,7 @@ impl Grid {
             d.server_sort = true;
             d.table = name;
             d.editing = Some(Editing { def: def.clone(), reason });
+            d.mark_keys();
         });
         // Les largeurs dépendent du type affiché dans l'en-tête.
         self.table.update(cx, |t, cx| t.refresh(cx));
@@ -393,8 +459,9 @@ impl Grid {
         };
         for n in names {
             let i = text("", tr("filtrer", "filter"), window, cx);
-            self._subs.push(cx.subscribe(&i, |_, _, e: &InputEvent, cx| {
-                if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+            self._subs.push(cx.subscribe(&i, |_, i, e: &InputEvent, cx| {
+                // La croix vide le champ sans le quitter : elle retire le filtre tout de suite.
+                if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) || matches!(e, InputEvent::Change) && val(&i, cx).is_empty() {
                     cx.emit(GridEvent::Filter);
                 }
             }));
@@ -421,6 +488,7 @@ impl Grid {
                 d.widths.clear();
             }
             d.columns = cols;
+            d.mark_keys();
             d.set = set;
             d.perm = None;
             d.cache.clear();
@@ -700,7 +768,7 @@ impl Grid {
             if edit {
                 m = m.item(item(I::ListTree, tr("Choisir dans la table liée…", "Pick from linked table…"), on(|_, row, col, _, cx| cx.emit(GridEvent::PickForeign { row, col }))));
             }
-            m = m.item(item(I::ArrowRight, tr("Aller à la ligne liée", "Go to linked row"), on(|_, row, col, _, cx| cx.emit(GridEvent::FollowForeign { row, col })))).item(item(I::ChartColumn, tr("Profil de la colonne", "Column profile"), on(|_, _, col, _, cx| cx.emit(GridEvent::Profile { col })))).separator();
+            m = m.item(item(I::ArrowRight, tr("Aller à la ligne liée", "Go to linked row"), on(|_, row, col, _, cx| cx.emit(GridEvent::FollowForeign { row, col })))).item(item(I::Network, tr("Voir dans les tables liées…", "Show in linked tables…"), on(|_, row, _, _, cx| cx.emit(GridEvent::Linked { row })))).item(item(I::ChartColumn, tr("Profil de la colonne", "Column profile"), on(|_, _, col, _, cx| cx.emit(GridEvent::Profile { col })))).separator();
         }
         m.item(item(I::EyeOff, tr("Masquer la colonne", "Hide column"), on(|t, _, col, _, cx| t.columns(cx, |d| if d.shown.len() > 1 { d.shown.retain(|c| *c != col) }))))
             .item(item(I::Pin, tr("Figer ou libérer la colonne", "Freeze or release column"), on(|t, _, col, _, cx| {

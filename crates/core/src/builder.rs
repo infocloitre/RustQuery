@@ -600,7 +600,7 @@ fn cast_like(e: Engine, col: &str, op: Op, p: String) -> String {
     format!("{c} {} {p} ESCAPE '!'", op.sql())
 }
 
-fn js_key(k: &str) -> String {
+pub(crate) fn js_key(k: &str) -> String {
     if k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') && !k.starts_with(|c: char| c.is_ascii_digit()) {
         k.into()
     } else {

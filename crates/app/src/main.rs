@@ -4,10 +4,12 @@
 mod bench;
 mod builder;
 mod cmd;
+mod colors;
 mod conn;
 mod data;
 mod docs;
 mod grid;
+mod links;
 mod palette;
 mod pipeline;
 mod prelude;

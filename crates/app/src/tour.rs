@@ -113,6 +113,14 @@ async fn walk(cx: &mut AsyncWindowContext) {
     until(cx, "table", |_, cx| page.read(cx).rows == 2).await;
     look(cx, "table").await;
 
+    // Un onglet ouvert depuis une clé étrangère : le filtre de colonne se lit dans la condition libre.
+    let o = TableRef::new(DB, &sc, "commandes");
+    let page = cx.update(|w, cx| data::open(ID, o, ObjectKind::Table, vec![("client_id".into(), "=1".into())], w, cx)).unwrap().unwrap_or_else(|| fail("table filtrée"));
+    until(cx, "table filtrée", |_, cx| page.read(cx).rows == 2 && page.read(cx).title(cx).ends_with("client_id = 1")).await;
+    look(cx, "table_filtree").await;
+    let _ = cx.update(|w, cx| tools::model::from_db(ID, DB, &sc, w, cx));
+    look(cx, "diagramme").await;
+
     let sql = "SELECT c.nom, sum(o.montant) AS total FROM clients c JOIN commandes o ON o.client_id = c.id GROUP BY c.nom ORDER BY c.nom";
     let q = cx.update(|w, cx| query::open(ID, DB, &sc, sql, true, w, cx)).unwrap().unwrap_or_else(|| fail("requête"));
     until(cx, "résultat", |_, cx| q.read(cx).exec.is_none() && q.read(cx).grid().is_some_and(|g| g.read(cx).data(cx).count() == 2)).await;
