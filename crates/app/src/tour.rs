@@ -3,6 +3,7 @@
 //! `rustquery --tour <adresse> [dossier]` crée la base `rustquery_parcours`, ouvre chaque écran, puis
 //! enregistre et rouvre un fichier par les fenêtres du système. Code de sortie 1 au premier échec.
 //! - `RQ_SHOT` : commande de capture, appelée avec le fichier à écrire ;
+//! - `RQ_CLICK` : commande qui clique une fois à `x,y` dans la fenêtre. Sans elle, les boutons du haut ne sont pas essayés ;
 //! - `RQ_KEYS` : commande qui tape un texte puis Entrée. Sans elle, les fenêtres de fichiers ne sont pas essayées.
 
 use crate::prelude::*;
@@ -112,6 +113,18 @@ async fn walk(cx: &mut AsyncWindowContext) {
     let page = cx.update(|w, cx| data::open(ID, t.clone(), ObjectKind::Table, vec![], w, cx)).unwrap().unwrap_or_else(|| fail("table"));
     until(cx, "table", |_, cx| page.read(cx).rows == 2).await;
     look(cx, "table").await;
+
+    // Un seul clic doit suffire sur les boutons posés dans la barre de titre.
+    if std::env::var_os("RQ_CLICK").is_some() {
+        call("RQ_CLICK", "150,18");
+        until(cx, "clic simple sur + Connexion", |w, cx| w.has_active_dialog(cx)).await;
+        look(cx, "clic_connexion").await;
+        let title = |cx: &App| ws(cx).read(cx).active().map(|t| t.page.title(cx)).unwrap_or_default();
+        let before = cx.update(|_, cx| title(cx)).unwrap_or_default();
+        call("RQ_CLICK", "245,18");
+        until(cx, "clic simple sur + Requête", |_, cx| title(cx) != before).await;
+        look(cx, "clic_requete").await;
+    }
 
     // Un onglet ouvert depuis une clé étrangère : le filtre de colonne se lit dans la condition libre.
     let o = TableRef::new(DB, &sc, "commandes");

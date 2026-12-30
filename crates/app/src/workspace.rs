@@ -484,11 +484,18 @@ impl Workspace {
             .gap_1()
             .items_center()
             .child(div().font_semibold().pr_3().child("RustQuery"))
-            .child(tool("t-conn", I::Plus, tr("Connexion", "Connection")).on_click(|_, w, cx| crate::cmd::run("new_connection", w, cx)))
-            .child(tool("t-query", I::Plus, tr("Requête", "Query")).on_click(|_, w, cx| crate::cmd::run("new_query", w, cx)))
-            .child(Button::new("t-search").small().outline().icon(Icon::new(I::Search)).label(format!("{}   {}", tr("Recherche globale", "Global search"), crate::cmd::pretty(&crate::cmd::key_of("palette", cx)))).on_click(|_, w, cx| crate::cmd::run("palette", w, cx)))
-            .child(tool("t-data", I::Table, tr("Données", "Data")).dropdown_caret(true).dropdown_menu(tools(&["search_db", "", "import", "run_file", "transfer", "", "compare", "compare_data", "", "backup", "tasks", "", "datagen", "mask"])))
-            .child(tool("t-tools", I::Wrench, tr("Outils", "Tools")).dropdown_caret(true).dropdown_menu(tools(&["console", "history", "snippets", "ai", "", "models", "dictionary", "", "monitor", "users", "", "connections_file", "project", "", "theme", "settings"])))
+            .child(
+                // Sous Windows, la barre de titre sert à déplacer la fenêtre et avale le relâchement du
+                // bouton de la souris : sans `occlude`, un clic simple n'atteint pas ces boutons.
+                h_flex()
+                    .gap_1()
+                    .occlude()
+                    .child(tool("t-conn", I::Plus, tr("Connexion", "Connection")).on_click(|_, w, cx| crate::cmd::run("new_connection", w, cx)))
+                    .child(tool("t-query", I::Plus, tr("Requête", "Query")).on_click(|_, w, cx| crate::cmd::run("new_query", w, cx)))
+                    .child(Button::new("t-search").small().outline().icon(Icon::new(I::Search)).label(format!("{}   {}", tr("Recherche globale", "Global search"), crate::cmd::pretty(&crate::cmd::key_of("palette", cx)))).on_click(|_, w, cx| crate::cmd::run("palette", w, cx)))
+                    .child(tool("t-data", I::Table, tr("Données", "Data")).dropdown_caret(true).dropdown_menu(tools(&["search_db", "", "import", "run_file", "transfer", "", "compare", "compare_data", "", "backup", "tasks", "", "datagen", "mask"])))
+                    .child(tool("t-tools", I::Wrench, tr("Outils", "Tools")).dropdown_caret(true).dropdown_menu(tools(&["console", "history", "snippets", "ai", "", "models", "dictionary", "", "monitor", "users", "", "connections_file", "project", "", "theme", "settings"]))),
+            )
     }
 
     fn status(&self, cx: &App) -> impl IntoElement + use<> {

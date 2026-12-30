@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           mkdir ecrans
-          export RQ_SHOT="powershell -NoProfile -File tests/windows/capture.ps1" RQ_KEYS="powershell -NoProfile -File tests/windows/taper.ps1"
+          export RQ_SHOT="powershell -NoProfile -File tests/windows/capture.ps1" RQ_KEYS="powershell -NoProfile -File tests/windows/taper.ps1" RQ_CLICK="powershell -NoProfile -File tests/windows/cliquer.ps1"
           target/release/rustquery.exe --tour 'Server=localhost\SQLEXPRESS;Database=master;Integrated Security=true;TrustServerCertificate=true' "$(cygpath -w "$PWD/ecrans")" | tee ecrans/parcours.txt
           grep -q 'Parcours réussi' ecrans/parcours.txt
       - name: Garder les mesures
