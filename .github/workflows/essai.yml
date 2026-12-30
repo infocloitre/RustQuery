@@ -1,0 +1,56 @@
+# Mise au point temporaire : Kerberos sous Windows.
+name: Essai Kerberos Windows
+on:
+  push:
+    paths: [".github/workflows/essai.yml", "tests/windows/session.ps1", "tests/docker/auth/**", "crates/core/tests/auth.rs"]
+permissions:
+  contents: read
+env:
+  AWS_LC_SYS_PREBUILT_NASM: "1"
+jobs:
+  kerberos:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Vampire/setup-wsl@v5
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 1
+          additional-packages: postgresql krb5-kdc krb5-admin-server slapd ldap-utils openssl
+      - name: Contrôleur et PostgreSQL
+        shell: wsl-bash {0}
+        run: |
+          tr -d '\r' < tests/docker/auth/krb5.conf | sed 's/50088/88/' > /etc/krb5.conf
+          rm -rf /etc/ldap/slapd.d /var/lib/ldap/*
+          for f in slapd.conf annuaire.ldif; do tr -d '\r' < tests/docker/auth/$f > /etc/ldap/$f; done
+          tr -d '\r' < tests/docker/auth/demarrer.sh > /demarrer.sh
+      - name: Démarrer
+        shell: pwsh
+        run: |
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 serveur.rq.test"
+          Start-Process wsl -ArgumentList '-d','Ubuntu-24.04','-u','root','--','env','KDC_UDP=88','KDC_TCP=88','HOTE=serveur.rq.test','PG_PORT=55433','bash','/demarrer.sh' -RedirectStandardOutput "$env:RUNNER_TEMP\wsl.txt" -RedirectStandardError "$env:RUNNER_TEMP\wsl2.txt" -WindowStyle Hidden
+          foreach ($i in 1..60) { Start-Sleep 2; if ((Test-NetConnection 127.0.0.1 -Port 55433 -WarningAction SilentlyContinue).TcpTestSucceeded) { break } }
+          Get-Content "$env:RUNNER_TEMP\wsl*.txt" | Select-Object -Last 30
+          Test-NetConnection 127.0.0.1 -Port 88 | Format-List TcpTestSucceeded
+          ksetup /addkdc RQ.TEST serveur.rq.test
+          ksetup /setrealmflags RQ.TEST tcpsupported
+          ksetup /addhosttorealmmap serveur.rq.test RQ.TEST
+          ksetup /dumpstate
+          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' 'klist get postgres/serveur.rq.test'
+          "code $LASTEXITCODE"
+          exit 0
+      - uses: Swatinem/rust-cache@v2
+      - name: Kerberos sous Windows
+        shell: pwsh
+        run: |
+          $env:RQ_AUTH = '1'
+          $env:RQ_KRB = 'postgres://alice@serveur.rq.test:55433/postgres'
+          $exe = cargo test --locked -p rustquery-core --test auth --no-run --message-format json | ConvertFrom-Json | Where-Object { $_.target.name -eq 'auth' -and $_.executable } | Select-Object -Last 1 -ExpandProperty executable
+          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' "`"$exe`" kerberos --nocapture"
+          $a = $LASTEXITCODE
+          $env:RQ_SANS_TICKET = '1'
+          & $exe kerberos --nocapture
+          "avec ticket : $a ; sans ticket : $LASTEXITCODE"
+          Get-Content "$env:RUNNER_TEMP\wsl*.txt" | Select-Object -Last 20
+          exit [Math]::Max($a, $LASTEXITCODE)

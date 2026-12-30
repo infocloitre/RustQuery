@@ -94,15 +94,23 @@ async fn kerberos() {
     if !on() {
         return;
     }
-    let all = [
-        conn("postgres://alice@localhost:55433/postgres", Auth::Integrated, TlsMode::Prefer),
-        conn("mongodb://alice%40RQ.TEST@localhost:57018/test", Auth::Integrated, TlsMode::Require),
-    ];
+    let uris = std::env::var("RQ_KRB").unwrap_or("postgres://alice@localhost:55433/postgres mongodb://alice%40RQ.TEST@localhost:57018/test".into());
+    let all: Vec<_> = uris.split_whitespace().map(|u| conn(u, Auth::Integrated, if u.starts_with("mongodb") { TlsMode::Require } else { TlsMode::Prefer })).collect();
+    // Sous Windows, le ticket vient de la session : le refus se vérifie depuis une session hors du domaine.
+    if std::env::var("RQ_SANS_TICKET").is_ok() {
+        for c in &all {
+            assert!(who(c, "").await.is_err(), "{:?} ouvert sans ticket", c.engine);
+        }
+        return println!("refusé sans ticket");
+    }
     for c in &all {
         // Aucun mot de passe : seul le ticket de la session ouvre la porte.
         let w = who(c, "").await.unwrap_or_else(|e| panic!("{:?} : {}", c.engine, e.full()));
         assert!(w.contains("alice"), "{w}");
         dump(c, "").await;
+    }
+    if cfg!(windows) {
+        return println!("ouvert avec le ticket de la session");
     }
     std::env::set_var("KRB5CCNAME", "FILE:/nonexistent");
     for c in &all {
