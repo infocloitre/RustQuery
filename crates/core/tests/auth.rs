@@ -99,9 +99,12 @@ async fn kerberos() {
     // Sous Windows, le ticket vient de la session : le refus se vérifie depuis une session hors du domaine.
     if std::env::var("RQ_SANS_TICKET").is_ok() {
         for c in &all {
-            assert!(who(c, "").await.is_err(), "{:?} ouvert sans ticket", c.engine);
+            let e = who(c, "").await.expect_err("ouvert sans ticket");
+            // Un serveur éteint ne prouverait rien.
+            assert_ne!(e.kind, ErrKind::Network, "{:?} : {}", c.engine, e.full());
+            println!("{:?} refuse sans ticket : {}", c.engine, e.full());
         }
-        return println!("refusé sans ticket");
+        return;
     }
     for c in &all {
         // Aucun mot de passe : seul le ticket de la session ouvre la porte.

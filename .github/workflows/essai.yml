@@ -25,7 +25,14 @@ jobs:
           rm -rf /etc/ldap/slapd.d /var/lib/ldap/*
           for f in slapd.conf annuaire.ldif; do tr -d '\r' < tests/docker/auth/$f > /etc/ldap/$f; done
           tr -d '\r' < tests/docker/auth/demarrer.sh > /demarrer.sh
-      - name: Démarrer
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - name: Compiler l'essai
+        shell: pwsh
+        run: |
+          $exe = cargo test --locked -p rustquery-core --test auth --no-run --message-format json | ConvertFrom-Json | Where-Object { $_.target.name -eq 'auth' -and $_.executable } | Select-Object -Last 1 -ExpandProperty executable
+          "RQ_EXE=$exe" >> $env:GITHUB_ENV
+      - name: Kerberos sous Windows
         shell: pwsh
         run: |
           Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 serveur.rq.test"
@@ -37,20 +44,14 @@ jobs:
           ksetup /setrealmflags RQ.TEST tcpsupported
           ksetup /addhosttorealmmap serveur.rq.test RQ.TEST
           ksetup /dumpstate
-          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' 'klist get postgres/serveur.rq.test'
+          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' 'C:\Windows\System32\klist.exe get postgres/serveur.rq.test'
           "code $LASTEXITCODE"
-          exit 0
-      - uses: Swatinem/rust-cache@v2
-      - name: Kerberos sous Windows
-        shell: pwsh
-        run: |
           $env:RQ_AUTH = '1'
           $env:RQ_KRB = 'postgres://alice@serveur.rq.test:55433/postgres'
-          $exe = cargo test --locked -p rustquery-core --test auth --no-run --message-format json | ConvertFrom-Json | Where-Object { $_.target.name -eq 'auth' -and $_.executable } | Select-Object -Last 1 -ExpandProperty executable
-          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' "`"$exe`" kerberos --nocapture"
+          & tests/windows/session.ps1 alice RQ.TEST 'Annuaire1!' "`"$env:RQ_EXE`" kerberos --nocapture"
           $a = $LASTEXITCODE
           $env:RQ_SANS_TICKET = '1'
-          & $exe kerberos --nocapture
+          & $env:RQ_EXE kerberos --nocapture
           "avec ticket : $a ; sans ticket : $LASTEXITCODE"
           Get-Content "$env:RUNNER_TEMP\wsl*.txt" | Select-Object -Last 20
           exit [Math]::Max($a, $LASTEXITCODE)
